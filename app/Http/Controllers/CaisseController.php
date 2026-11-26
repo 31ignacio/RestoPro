@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Montant;
 use App\Models\{Commande, Paiement, Stock, MouvementStock, Parametre};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -86,7 +87,8 @@ class CaisseController extends Controller
                 'id'       => $c->id,
                 'numero'   => $c->numero,
                 'table'    => $c->table?->numero,
-                'total'    => $c->total,
+                'total'    => $c->items->sum(fn ($item) => Montant::entierSuperieur($item->sous_total))
+                    + Montant::entierSuperieur($c->frais_livraison ?? 0),
                 'nb_items' => $c->items->count(),
                 'prete_at' => $c->prete_at?->diffForHumans(),
             ]);
@@ -99,6 +101,7 @@ class CaisseController extends Controller
     $data = $request->validate([
         'mode'         => 'required|in:especes,mobile_money,carte,mixte',
         'montant_recu' => 'required|numeric|min:0',
+        'remise'       => 'nullable|numeric|min:0|max:10000000',
         'reference'    => 'nullable|string|max:100',
     ]);
 
@@ -128,10 +131,20 @@ class CaisseController extends Controller
         // JAMAIS confiance à un champ 'sous_total' potentiellement périmé.
         $commande->load('items.produit');
 
-        $sousTotal = $commande->items->sum('sous_total');
-        $montantRestaurant = max(0, $sousTotal - ($commande->remise ?? 0));
+        $sousTotal = $commande->items->sum(
+            fn ($item) => Montant::entierSuperieur($item->sous_total)
+        );
+        $fraisLivraison = Montant::entierSuperieur($commande->frais_livraison ?? 0);
+        $remise = Montant::entierSuperieur($data['remise'] ?? 0);
+        $montantRecu = Montant::entierSuperieur($data['montant_recu']);
+        $totalBrut = $sousTotal + $fraisLivraison;
+        if ($remise > $totalBrut) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => 'La remise ne peut pas dépasser le total de la commande.'], 422);
+        }
+        $montantRestaurant = max(0, Montant::entierSuperieur($totalBrut - $remise));
 
-        if ($data['montant_recu'] < $montantRestaurant) {
+        if ($montantRecu < $montantRestaurant) {
             DB::rollBack();
             return response()->json([
                 'success' => false,
@@ -139,7 +152,7 @@ class CaisseController extends Controller
             ], 422);
         }
 
-        $monnaieRendue = max(0, $data['montant_recu'] - $montantRestaurant);
+        $monnaieRendue = max(0, $montantRecu - $montantRestaurant);
 
         // Info pour le caissier : si des plats ajoutés après coup
         // n'ont pas encore été préparés/marqués prêts, il vaut mieux
@@ -153,7 +166,7 @@ class CaisseController extends Controller
             'commande_id'    => $commande->id,
             'user_id'        => auth()->id(),
             'mode'           => $data['mode'],
-            'montant_recu'   => $data['montant_recu'],
+            'montant_recu'   => $montantRecu,
             'montant_du'     => $montantRestaurant,
             'monnaie_rendue' => $monnaieRendue,
             'reference'      => $data['reference'] ?? null,
@@ -161,7 +174,10 @@ class CaisseController extends Controller
 
         $commande->update([
             'statut'     => 'payee',
-            'total'      => $sousTotal,
+            'sous_total' => $sousTotal,
+            'frais_livraison' => $fraisLivraison,
+            'remise'     => $remise,
+            'total'      => $montantRestaurant,
         ]);
 
         if ($commande->table_id) {
@@ -197,7 +213,7 @@ class CaisseController extends Controller
             }
         }
 
-        $commande->load(['items.produit', 'table', 'client']);
+        $commande->load(['items.produit', 'table', 'client', 'livreur']);
 
         DB::commit();
 
@@ -209,10 +225,14 @@ class CaisseController extends Controller
             'paiement_id'         => $paiement->id,
             'commande_num'        => $commande->numero,
             'total'               => $commande->total,
+            'remise'              => $remise,
+            'frais_livraison'     => $commande->frais_livraison,
             'montant_restaurant'  => $montantRestaurant,
             'monnaie_rendue'      => $monnaieRendue,
             'mode'                => $data['mode'],
+            'type'                => $commande->type,
             'table'               => $commande->table?->numero,
+            'livreur'             => $commande->livreur?->name,
             'client'              => $commande->client?->nom,
             'items_non_prets'     => $itemsNonPrets, // liste des noms, vide si tout est prêt
             'items'               => $commande->items->map(fn($i) => [

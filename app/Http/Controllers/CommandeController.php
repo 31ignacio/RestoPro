@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Montant;
 use App\Models\{Commande, CommandeItem, TableRestaurant, Client, Produit, Notification};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,6 @@ class CommandeController extends Controller
             'cuisinier_id' => 'nullable|exists:users,id',
             'livreur_id' => 'nullable|exists:users,id',
             'frais_livraison' => 'nullable|numeric|min:0|max:10000000',
-            'remise' => 'nullable|numeric|min:0|max:10000000',
             'notes' => 'nullable|string|max:2000',
             'items'    => 'required|array|min:1',
             'items.*.produit_id' => 'required|distinct|exists:produits,id',
@@ -79,7 +79,7 @@ class CommandeController extends Controller
                 'user_id'       => auth()->id(),
                 'cuisinier_id'  => $request->cuisinier_id ?: null,
                 'livreur_id'    => $request->livreur_id ?: null,
-                'frais_livraison' => $request->frais_livraison ?: 0,
+                'frais_livraison' => Montant::entierSuperieur($request->frais_livraison ?: 0),
                 'type'          => $request->type,
                 'statut'        => 'en_attente',
                 'vague_actuelle'  => 1,
@@ -90,14 +90,15 @@ class CommandeController extends Controller
             foreach ($request->items as $item) {
                 $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
-                $ligne   = $item['quantite'] * $produit->prix;
+                $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
                 $sousTotal += $ligne;
 
                 CommandeItem::create([
                     'commande_id'   => $commande->id,
                     'produit_id'    => $produit->id,
                     'quantite'      => $item['quantite'],
-                    'prix_unitaire' => $produit->prix,
+                    'prix_unitaire' => $prixUnitaire,
                     'sous_total'    => $ligne,
                     'notes'         => $item['notes'] ?? null,
                     'statut'        => 'en_attente',
@@ -107,8 +108,8 @@ class CommandeController extends Controller
 
             $commande->update([
                 'sous_total' => $sousTotal,
-                'total'      => $sousTotal + ($request->frais_livraison ?: 0) - ($request->remise ?? 0),
-                'remise'     => $request->remise ?? 0,
+                'total'      => Montant::entierSuperieur($sousTotal + ($request->frais_livraison ?: 0)),
+                'remise'     => 0,
             ]);
 
             // Occuper la table
@@ -357,17 +358,20 @@ class CommandeController extends Controller
 
                         if ($existing) {
                             $nouvelleQte = $existing->quantite + $item['quantite'];
+                            $prixUnitaire = Montant::entierSuperieur($existing->prix_unitaire);
                             $existing->update([
+                                'prix_unitaire' => $prixUnitaire,
                                 'quantite'   => $nouvelleQte,
-                                'sous_total' => $nouvelleQte * $existing->prix_unitaire,
+                                'sous_total' => Montant::entierSuperieur($nouvelleQte * $prixUnitaire),
                             ]);
                         } else {
+                            $prixUnitaire = Montant::entierSuperieur($produit->prix);
                             CommandeItem::create([
                                 'commande_id'   => $commande->id,
                                 'produit_id'    => $produit->id,
                                 'quantite'      => $item['quantite'],
-                                'prix_unitaire' => $produit->prix,
-                                'sous_total'    => $item['quantite'] * $produit->prix,
+                                'prix_unitaire' => $prixUnitaire,
+                                'sous_total'    => Montant::entierSuperieur($item['quantite'] * $prixUnitaire),
                                 'notes'         => $item['notes'] ?? null,
                                 'statut'        => 'en_attente',
                                 'vague'         => $commande->vague_actuelle,
@@ -385,12 +389,13 @@ class CommandeController extends Controller
 
                     foreach ($request->items as $item) {
                         $produit = Produit::findOrFail($item['produit_id']);
+                        $prixUnitaire = Montant::entierSuperieur($produit->prix);
                         CommandeItem::create([
                             'commande_id'   => $commande->id,
                             'produit_id'    => $produit->id,
                             'quantite'      => $item['quantite'],
-                            'prix_unitaire' => $produit->prix,
-                            'sous_total'    => $item['quantite'] * $produit->prix,
+                            'prix_unitaire' => $prixUnitaire,
+                            'sous_total'    => Montant::entierSuperieur($item['quantite'] * $prixUnitaire),
                             'notes'         => $item['notes'] ?? null,
                             'statut'        => 'en_attente',
                             'vague'         => $nouvelleVague,

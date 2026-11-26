@@ -37,7 +37,7 @@
                 </div>
             </div>
             <div class="kpi-val">
-                {{ number_format($ca_total, 0, ',', ' ') }}
+                {{ number_format(\App\Montant::entierSuperieur($ca_total), 0, ',', ' ') }}
                 <span class="kpi-unit">F</span>
             </div>
             <div class="kpi-lbl">Chiffre d'affaires</div>
@@ -64,7 +64,7 @@
                 </div>
             </div>
             <div class="kpi-val" style="color:#e07070">
-                {{ number_format($total_depenses, 0, ',', ' ') }}
+                {{ number_format(\App\Montant::entierSuperieur($total_depenses), 0, ',', ' ') }}
                 <span class="kpi-unit">F</span>
             </div>
             <div class="kpi-lbl">Dépenses</div>
@@ -79,7 +79,7 @@
                 </div>
             </div>
             <div class="kpi-val" style="color:{{ $benefice >= 0 ? '#39a85b' : '#e07070' }}">
-                {{ number_format($benefice, 0, ',', ' ') }}
+                {{ number_format(\App\Montant::entierSuperieur($benefice), 0, ',', ' ') }}
                 <span class="kpi-unit">F</span>
             </div>
             <div class="kpi-lbl">Bénéfice net</div>
@@ -125,7 +125,7 @@
                         </div>
                         <div class="mode-label">{{ ucfirst(str_replace('_',' ',$m->mode)) }}</div>
                         <div class="mode-right">
-                            <div class="mode-amount">{{ number_format($m->total, 0, ',', ' ') }} F</div>
+                            <div class="mode-amount">{{ number_format(\App\Montant::entierSuperieur($m->total), 0, ',', ' ') }} F</div>
                             <div class="mode-count">{{ $m->nb }} encaissement(s)</div>
                         </div>
                     </div>
@@ -173,7 +173,7 @@
                             <td class="text-center">
                                 <span class="qty-badge">{{ $p->total_vendu }}</span>
                             </td>
-                            <td class="text-end prod-ca">{{ number_format($p->ca, 0, ',', ' ') }} F</td>
+                            <td class="text-end prod-ca">{{ number_format(\App\Montant::entierSuperieur($p->ca), 0, ',', ' ') }} F</td>
                         </tr>
                         @empty
                         <tr><td colspan="4"><div class="empty-row"><i class="bi bi-inbox"></i><span>Aucune vente.</span></div></td></tr>
@@ -199,7 +199,7 @@
                 <div class="dep-item">
                     <div class="dep-row">
                         <span class="dep-label">{{ ucfirst($dc->categorie) }}</span>
-                        <span class="dep-amount">{{ number_format($dc->total,0,',',' ') }} F</span>
+                        <span class="dep-amount">{{ number_format(\App\Montant::entierSuperieur($dc->total),0,',',' ') }} F</span>
                     </div>
                     <div class="dep-bar-wrap">
                         <div class="dep-bar" style="width:{{ $pct }}%"></div>

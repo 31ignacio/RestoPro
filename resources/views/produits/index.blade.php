@@ -144,7 +144,7 @@
                     <div class="prod-desc prod-desc--grid">{{ $p->description }}</div>
                     @endif
                     <div class="pgc-footer">
-                        <div class="pgc-prix">{{ number_format($p->prix, 0, ',', ' ') }} F</div>
+                        <div class="pgc-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox"
                                 {{ $p->disponible ? 'checked' : '' }}
@@ -226,7 +226,7 @@
             </div>
 
             <div class="prod-row-side">
-                <div class="prod-row-price">{{ number_format($p->prix, 0, ',', ' ') }} F</div>
+                <div class="prod-row-price">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                 <div class="form-check form-switch mb-0">
                     <input class="form-check-input" type="checkbox"
                         {{ $p->disponible ? 'checked' : '' }}
@@ -817,7 +817,7 @@ function showProduitDetail(id) {
                 <div class="col-4">
                     <div style="background:#f8f9fa;border-radius:10px;padding:10px;text-align:center">
                         <div style="font-size:9px;color:#9299a8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Prix</div>
-                        <div style="font-size:17px;font-weight:700;color:#c9a96e">${Number(d.prix).toLocaleString('fr')} F</div>
+                        <div style="font-size:17px;font-weight:700;color:#c9a96e">${Math.ceil(Number(Number(d.prix).toFixed(2))).toLocaleString('fr')} F</div>
                     </div>
                 </div>
                 <div class="col-4">

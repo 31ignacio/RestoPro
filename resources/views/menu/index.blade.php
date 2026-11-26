@@ -394,7 +394,7 @@ textarea.ifield{resize:none}
   <div class="section-label">Sélection du chef</div>
   <div class="promo-row">
     @foreach($promos as $p)
-    <div class="p-card" onclick="quickAdd({{ $p->id }},'{{ addslashes($p->nom) }}',{{ $p->prix }})">
+    <div class="p-card" onclick="quickAdd({{ $p->id }},'{{ addslashes($p->nom) }}',{{ \App\Montant::entierSuperieur($p->prix) }})">
       <div class="p-card-img">
         <img src="{{ $p->photo_url }}" alt="{{ $p->nom }}"
              onerror="this.src='https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=300&q=65'"
@@ -410,9 +410,9 @@ textarea.ifield{resize:none}
       <div class="p-body">
         <div class="p-nom">{{ $p->nom }}</div>
         <div style="display:flex;align-items:baseline;gap:4px">
-          <span class="p-prix">{{ number_format($p->prix,0,',',' ') }} {{ $restaurant['monnaie'] }}</span>
+          <span class="p-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix),0,',',' ') }} {{ $restaurant['monnaie'] }}</span>
           @if($p->prix_original)
-          <span class="p-old">{{ number_format($p->prix_original,0,',',' ') }}</span>
+          <span class="p-old">{{ number_format(\App\Montant::entierSuperieur($p->prix_original),0,',',' ') }}</span>
           @endif
         </div>
       </div>
@@ -449,7 +449,7 @@ textarea.ifield{resize:none}
           @endif
         </div>
         <div class="prod-foot">
-          <span class="prod-prix">{{ number_format($p->prix,0,',',' ') }} {{ $restaurant['monnaie'] }}</span>
+          <span class="prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix),0,',',' ') }} {{ $restaurant['monnaie'] }}</span>
           @if($p->note)
           <span class="prod-note"><i class="bi bi-star-fill" style="font-size:10px;color:#F59E0B"></i> {{ $p->note }}</span>
           @endif
@@ -457,10 +457,10 @@ textarea.ifield{resize:none}
       </div>
       <div class="qty-col">
         <button class="qty-add" id="btn-add-{{ $p->id }}"
-          onclick="add({{ $p->id }},'{{ addslashes($p->nom) }}',{{ $p->prix }})"
+          onclick="add({{ $p->id }},'{{ addslashes($p->nom) }}',{{ \App\Montant::entierSuperieur($p->prix) }})"
           type="button" aria-label="Ajouter">+</button>
         <div class="qty-ctr" id="ctr-{{ $p->id }}">
-          <button class="q-up" onclick="add({{ $p->id }},'{{ addslashes($p->nom) }}',{{ $p->prix }})" type="button">+</button>
+          <button class="q-up" onclick="add({{ $p->id }},'{{ addslashes($p->nom) }}',{{ \App\Montant::entierSuperieur($p->prix) }})" type="button">+</button>
           <div class="q-num" id="num-{{ $p->id }}">0</div>
           <button class="q-dn" onclick="rem({{ $p->id }})" type="button">−</button>
         </div>
@@ -565,7 +565,7 @@ function fmtQty(v){
   return s.replace('.',',');
 }
 function fmtMoney(v){
-  return Math.round(v).toLocaleString('fr')+' '+MON;
+  return Math.ceil(Number(Number(v).toFixed(2))).toLocaleString('fr')+' '+MON;
 }
 
 /* ── CORE ── */

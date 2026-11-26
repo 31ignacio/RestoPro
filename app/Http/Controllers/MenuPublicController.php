@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Montant;
 use App\Models\{TableRestaurant, Categorie, Produit, Commande, CommandeItem, Parametre, Client};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -130,22 +131,23 @@ class MenuPublicController extends Controller
                     ->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))
                     ->firstOrFail();
-                $ligne      = $item['quantite'] * $produit->prix;
+                $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
                 $sousTotal += $ligne;
 
                 CommandeItem::create([
                     'commande_id'   => $commande->id,
                     'produit_id'    => $produit->id,
                     'quantite'      => $item['quantite'],
-                    'prix_unitaire' => $produit->prix,
+                    'prix_unitaire' => $prixUnitaire,
                     'sous_total'    => $ligne,
                     'notes'         => $item['notes'] ?? null,
                 ]);
             }
 
             $commande->update([
-                'sous_total' => $sousTotal,
-                'total'      => $sousTotal,
+                'sous_total' => Montant::entierSuperieur($sousTotal),
+                'total'      => Montant::entierSuperieur($sousTotal),
                 'remise'     => 0,
             ]);
 
@@ -315,20 +317,21 @@ class MenuPublicController extends Controller
 
                 $produit = Produit::whereKey($produitId)->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
+                $prixUnitaire = Montant::entierSuperieur($produit->prix);
 
                 if ($ligne) {
                     $ligne->update([
                         'quantite'      => $item['quantite'],
-                        'prix_unitaire' => $produit->prix,
-                        'sous_total'    => $produit->prix * $item['quantite'],
+                        'prix_unitaire' => $prixUnitaire,
+                        'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                         'notes'         => $item['notes'] ?? null,
                     ]);
                 } else {
                     $commande->items()->create([
                         'produit_id'    => $produit->id,
                         'quantite'      => $item['quantite'],
-                        'prix_unitaire' => $produit->prix,
-                        'sous_total'    => $produit->prix * $item['quantite'],
+                        'prix_unitaire' => $prixUnitaire,
+                        'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                         'notes'         => $item['notes'] ?? null,
                         'statut'        => $statutCourant,
                     ]);
@@ -349,11 +352,12 @@ class MenuPublicController extends Controller
             foreach ($data['items'] as $item) {
                 $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
+                $prixUnitaire = Montant::entierSuperieur($produit->prix);
                 $commande->items()->create([
                     'produit_id'    => $produit->id,
                     'quantite'      => $item['quantite'],
-                    'prix_unitaire' => $produit->prix,
-                    'sous_total'    => $produit->prix * $item['quantite'],
+                    'prix_unitaire' => $prixUnitaire,
+                    'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                     'notes'         => $item['notes'] ?? null,
                     'statut'        => 'en_attente',
                 ]);
@@ -369,7 +373,7 @@ class MenuPublicController extends Controller
 
         $commande->refresh();
         $commande->update([
-            'total' => $commande->items->sum('sous_total'),
+            'total' => Montant::entierSuperieur($commande->items->sum('sous_total')),
         ]);
 
         return response()->json([
@@ -394,8 +398,8 @@ class MenuPublicController extends Controller
                 'numero'     => $c->numero,
                 'statut'     => $c->statut,
                 // ✅ Recalculer depuis les items pour être sûr
-                'total'      => $c->items->sum('sous_total'),
-                'sous_total' => $c->items->sum('sous_total'),
+                'total'      => Montant::entierSuperieur($c->items->sum('sous_total')),
+                'sous_total' => Montant::entierSuperieur($c->items->sum('sous_total')),
                 'modifiable' => in_array($c->statut, ['en_attente', 'en_cuisson']),
                 'minutes'    => $c->created_at->diffInMinutes(now()),
                 'items'      => $c->items->map(fn($i) => [

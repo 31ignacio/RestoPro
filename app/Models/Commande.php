@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Montant;
 use Illuminate\Database\Eloquent\Model;
 
 class Commande extends Model
@@ -39,8 +40,14 @@ class Commande extends Model
     }
 
     public function calculerTotal(): void {
-        $this->sous_total = $this->items->sum('sous_total');
-        $this->total      = $this->sous_total + ($this->frais_livraison ?? 0) - $this->remise;
+        $this->sous_total = $this->items->sum(
+            fn ($item) => Montant::entierSuperieur($item->sous_total)
+        );
+        $this->frais_livraison = Montant::entierSuperieur($this->frais_livraison ?? 0);
+        $this->remise = Montant::entierSuperieur($this->remise ?? 0);
+        $this->total = max(0, Montant::entierSuperieur(
+            $this->sous_total + $this->frais_livraison - $this->remise
+        ));
         $this->save();
     }
 

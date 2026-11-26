@@ -94,7 +94,10 @@
                             class="form-control form-control-sm"
                             value="0"
                             min="0"
+                            step="any"
                             placeholder="Frais livraison"
+                            oninput="recalculerTotal()"
+                            onblur="this.value = montantEntier(this.value); recalculerTotal()"
                         >
                     </div>
 
@@ -165,7 +168,7 @@
                         data-cat="{{ Str::slug($catNom) }}"
                         data-search="{{ strtolower($p->nom) }}">
                         <div class="prod-card"
-                            onclick="ajouterAuPanier({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ $p->prix }})">
+                            onclick="ajouterAuPanier({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ \App\Montant::entierSuperieur($p->prix) }})">
                             <div class="prod-card-img">
                                 <img src="{{ $p->photo_url }}" alt="{{ $p->nom }}" loading="lazy">
                                 <div class="prod-card-overlay">
@@ -174,7 +177,7 @@
                             </div>
                             <div class="prod-card-body">
                                 <div class="prod-nom">{{ $p->nom }}</div>
-                                <div class="prod-prix">{{ number_format($p->prix, 0, ',', ' ') }} F</div>
+                                <div class="prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                             </div>
                         </div>
                     </div>
@@ -228,28 +231,11 @@
                     </div>
                 </div>
 
-                {{-- Remise --}}
-                <div class="cb-footer-block cb-footer-block-tight">
-                    <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white">
-                            <i class="bi bi-tag text-muted"></i>
-                        </span>
-                        <input type="number" id="cmd_remise" class="form-control border-start-0"
-                            value="0" min="0" placeholder="Remise"
-                            oninput="recalculerTotal()">
-                        <span class="input-group-text">F</span>
-                    </div>
-                </div>
-
                 {{-- Totaux --}}
                 <div class="cb-totaux">
                     <div class="cb-total-row cb-total-muted">
                         <span>Sous-total</span>
                         <span id="display-sous-total">0 F</span>
-                    </div>
-                    <div class="cb-total-row cb-total-danger" style="display:none!important" id="remise-row">
-                        <span>Remise</span>
-                        <span id="display-remise">-0 F</span>
                     </div>
                     <div class="cb-total-row cb-total-muted" style="display:none!important" id="frais-livraison-row">
                         <span>Frais livraison</span>
@@ -614,6 +600,11 @@
 // ── ÉTAT ─────────────────────────────────────────────
 let panier = {}; // { id: { id, nom, prix, quantite, notes } }
 
+function montantEntier(value) {
+    const montant = Number(value) || 0;
+    return Math.ceil(Number(montant.toFixed(2)));
+}
+
 // ── INIT SELECT2 ─────────────────────────────────────
 $(function () {
     $('#filter-categorie').select2({
@@ -774,7 +765,7 @@ function renderPanier() {
 
     const itemsHtml = ids.map(id => {
         const item = panier[id];
-        const sous = (item.prix * item.quantite).toLocaleString('fr');
+        const sous = montantEntier(item.prix * item.quantite).toLocaleString('fr');
         const unit = item.prix.toLocaleString('fr');
         return `
         <div class="panier-item" id="pitem-${id}">
@@ -820,12 +811,11 @@ function renderPanier() {
 // ── RECALCULER TOTAL ──────────────────────────────────
 function recalculerTotal() {
     const sousTotal = Object.values(panier)
-        .reduce((s, i) => s + i.prix * i.quantite, 0);
-    const remise = parseFloat(document.getElementById('cmd_remise').value) || 0;
+        .reduce((s, i) => s + montantEntier(i.prix * i.quantite), 0);
     const fraisLivraison = (document.getElementById('cmd_type').value === 'livraison')
-        ? (parseFloat(document.getElementById('cmd_frais_livraison').value) || 0)
+        ? montantEntier(document.getElementById('cmd_frais_livraison').value)
         : 0;
-    const total  = Math.max(0, sousTotal + fraisLivraison - remise);
+    const total  = sousTotal + fraisLivraison;
 
     document.getElementById('display-sous-total').textContent =
         sousTotal.toLocaleString('fr') + ' F';
@@ -841,14 +831,6 @@ function recalculerTotal() {
         fraisRow.style.display = 'none';
     }
 
-    const remiseRow = document.getElementById('remise-row');
-    if (remise > 0) {
-        remiseRow.style.setProperty('display', 'flex', 'important');
-        document.getElementById('display-remise').textContent =
-            '-' + remise.toLocaleString('fr') + ' F';
-    } else {
-        remiseRow.style.setProperty('display', 'none', 'important');
-    }
 }
 
 // ── ENVOYER COMMANDE ──────────────────────────────────
@@ -864,7 +846,9 @@ function envoyerCommande() {
     const clientId   = $('#cmd_client').val();
     const cuisinierId = $('#cmd_cuisinier').val();
     const livreurId  = $('#cmd_livreur').val();
-    const fraisLivraison = parseFloat(document.getElementById('cmd_frais_livraison').value) || 0;
+    const fraisLivraison = type === 'livraison'
+        ? montantEntier(document.getElementById('cmd_frais_livraison').value)
+        : 0;
 
     if (type === 'sur_place' && !tableId) {
         toastr.warning('Veuillez sélectionner une table.');
@@ -879,7 +863,6 @@ function envoyerCommande() {
         livreur_id:   livreurId || null,
         frais_livraison: fraisLivraison,
         notes:        document.getElementById('cmd_notes').value.trim(),
-        remise:    parseFloat(document.getElementById('cmd_remise').value) || 0,
         items: ids.map(id => ({
             produit_id: parseInt(id),
             quantite:   panier[id].quantite,

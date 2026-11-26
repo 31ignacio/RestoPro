@@ -40,7 +40,7 @@ $itemsJson = json_encode($itemsForJs, JSON_HEX_QUOT | JSON_HEX_APOS | JSON_HEX_A
         </div>
         <span class="statut-badge {{ $statusCls }}">{{ $statusLabel }}</span>
         <div class="cmd-total">
-            {{ number_format($cmd->total, 0, ',', ' ') }} {{ $monnaie }}
+            {{ number_format(\App\Montant::entierSuperieur($cmd->total), 0, ',', ' ') }} {{ $monnaie }}
         </div>
     </div>
 
@@ -81,7 +81,7 @@ $itemsJson = json_encode($itemsForJs, JSON_HEX_QUOT | JSON_HEX_APOS | JSON_HEX_A
                 </span>
             </div>
             <span class="item-prix">
-                {{ number_format($item->sous_total, 0, ',', ' ') }} {{ $monnaie }}
+                {{ number_format(\App\Montant::entierSuperieur($item->sous_total), 0, ',', ' ') }} {{ $monnaie }}
             </span>
         </div>
         @endforeach

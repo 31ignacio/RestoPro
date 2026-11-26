@@ -29,7 +29,7 @@
                 <div class="stat-card">
                     <div class="stat-label"><i class="bi bi-graph-up me-1"></i>CA du jour</div>
                     <div class="stat-value">
-                        {{ number_format($stats_jour['ca'], 0, ',', ' ') }}
+                        {{ number_format(\App\Montant::entierSuperieur($stats_jour['ca']), 0, ',', ' ') }}
                         <small class="text-muted ms-1" style="font-size:13px">{{ $monnaie }}</small>
                     </div>
                 </div>
@@ -44,7 +44,7 @@
                 <div class="stat-card">
                     <div class="stat-label"><i class="bi bi-cash me-1"></i>Espèces</div>
                     <div class="stat-value">
-                        {{ number_format($stats_jour['especes'], 0, ',', ' ') }}
+                        {{ number_format(\App\Montant::entierSuperieur($stats_jour['especes']), 0, ',', ' ') }}
                         <small class="text-muted ms-1" style="font-size:13px">{{ $monnaie }}</small>
                     </div>
                 </div>
@@ -53,7 +53,7 @@
                 <div class="stat-card">
                     <div class="stat-label"><i class="bi bi-phone me-1"></i>Mobile Money</div>
                     <div class="stat-value">
-                        {{ number_format($stats_jour['mobile'], 0, ',', ' ') }}
+                        {{ number_format(\App\Montant::entierSuperieur($stats_jour['mobile']), 0, ',', ' ') }}
                         <small class="text-muted ms-1" style="font-size:13px">{{ $monnaie }}</small>
                     </div>
                 </div>
@@ -98,7 +98,7 @@
                                 </div>
                                 <div class="text-end flex-shrink-0">
                                     <div class="fw-bold" style="color:#c9a96e;font-size:15px">
-                                        {{ number_format($cmd->total, 0, ',', ' ') }} {{ $monnaie }}
+                                        {{ number_format($cmd->items->sum(fn ($item) => \App\Montant::entierSuperieur($item->sous_total)) + \App\Montant::entierSuperieur($cmd->frais_livraison), 0, ',', ' ') }} {{ $monnaie }}
                                     </div>
                                     <div class="prete-time" style="font-size:11px;color:#9299a8"
                                         data-prete-at="{{ $cmd->prete_at?->toIso8601String() }}">
@@ -162,12 +162,16 @@
                             {{-- Articles --}}
                             <div class="ticket-items-wrap mb-3" id="ticket-items"></div>
 
-                            {{-- Sous-total / Remise / Frais livraison --}}
-                            <div id="ticket-remise-wrap" style="display:none">
+                            {{-- Remise appliquée au moment de la facturation --}}
+                            <div id="ticket-remise-wrap" class="mb-3">
                                 <div class="d-flex justify-content-between mb-1"
                                     style="font-size:13px;color:#9299a8">
-                                    <span>Remise</span>
+                                    <label for="caisse-remise">Remise</label>
                                     <span id="ticket-remise-val" class="text-danger">—</span>
+                                </div>
+                                <div class="input-group">
+                                    <input type="number" id="caisse-remise" class="form-control" min="0" step="any" value="0" placeholder="0" oninput="calculerRemiseCaisse()" onblur="arrondirMontantSaisi(this)">
+                                    <span class="input-group-text">{{ $monnaie }}</span>
                                 </div>
                             </div>
                             <div id="ticket-livraison-wrap" style="display:none">
@@ -222,7 +226,7 @@
                                     <input type="number" id="montant-recu"
                                         class="form-control montant-input"
                                         placeholder="0"
-                                        oninput="calculerMonnaie()">
+                                        oninput="calculerMonnaie()" onblur="arrondirMontantSaisi(this)">
                                     <span class="input-group-text fw-bold">{{ $monnaie }}</span>
                                 </div>
                             </div>
@@ -710,6 +714,16 @@
             return Number.isFinite(n) ? n : 0;
         }
 
+        function montantEntier(x) {
+            return Math.ceil(Number(num(x).toFixed(2)));
+        }
+
+        function arrondirMontantSaisi(input) {
+            if (input.value === '') return;
+            input.value = montantEntier(input.value);
+            input.id === 'caisse-remise' ? calculerRemiseCaisse() : calculerMonnaie();
+        }
+
         // ── AJOUT : détecte si une commande a des frais de livraison à afficher ──
         function hasFraisLivraison(cmd) {
             return cmd && cmd.type === 'livraison' && num(cmd.frais_livraison) > 0;
@@ -869,8 +883,11 @@
                     ' · ' + cmd.items.length + ' article(s)' +
                     (cmd.client ? ' · ' + cmd.client.nom : '') +
                     (cmd.type === 'livraison' && cmd.livreur ? ' · ' + cmd.livreur.name : '');
-                document.getElementById('ticket-total').textContent  =
-                    num(cmd.total).toLocaleString('fr') + ' ' + MONNAIE;
+                cmd.totalBrut = cmd.items.reduce((sum, item) => sum + montantEntier(item.sous_total), 0)
+                    + montantEntier(cmd.frais_livraison);
+                document.getElementById('caisse-remise').value = '0';
+                cmd.remise = 0;
+                document.getElementById('ticket-total').textContent = cmd.totalBrut.toLocaleString('fr') + ' ' + MONNAIE;
                 document.getElementById('ticket-items-count').textContent =
                     cmd.items.length + ' article(s)';
 
@@ -879,7 +896,7 @@
                     '<div class="ticket-items-wrap">' +
                     cmd.items.map(it => {
                         const q  = num(it.quantite);
-                        const st = num(it.sous_total);
+                        const st = montantEntier(it.sous_total);
                         const pu = it.prix_unitaire != null ? num(it.prix_unitaire) : (q > 0 ? st / q : 0);
                         return `
                         <div class="ticket-item-line">
@@ -887,7 +904,7 @@
                                 <span class="fw-bold me-2">${q}×</span>
                                 ${it.produit?.nom ?? ''}
                                 <small class="text-muted d-block">
-                                    ${num(pu).toLocaleString('fr')} ${MONNAIE} / unité
+                                    ${montantEntier(pu).toLocaleString('fr')} ${MONNAIE} / unité
                                 </small>
                                 ${it.notes ? `<small class="text-muted d-block fst-italic">${it.notes}</small>` : ''}
                             </div>
@@ -896,20 +913,13 @@
                     }).join('') +
                     '</div>';
 
-                // Remise
-                if (num(cmd.remise) > 0) {
-                    document.getElementById('ticket-remise-wrap').style.display = '';
-                    document.getElementById('ticket-remise-val').textContent =
-                        '-' + num(cmd.remise).toLocaleString('fr') + ' ' + MONNAIE;
-                } else {
-                    document.getElementById('ticket-remise-wrap').style.display = 'none';
-                }
+                calculerRemiseCaisse();
 
                 // ── AJOUT : Frais de livraison ──
                 if (hasFraisLivraison(cmd)) {
                     document.getElementById('ticket-livraison-wrap').style.display = '';
                     document.getElementById('ticket-livraison-val').textContent =
-                        '+' + num(cmd.frais_livraison).toLocaleString('fr') + ' ' + MONNAIE;
+                        '+' + montantEntier(cmd.frais_livraison).toLocaleString('fr') + ' ' + MONNAIE;
                 } else {
                     document.getElementById('ticket-livraison-wrap').style.display = 'none';
                 }
@@ -952,6 +962,19 @@
             calculerMonnaie();
         }
 
+        function calculerRemiseCaisse() {
+            if (!selectedCmd) return;
+            const totalBrut = num(selectedCmd.totalBrut);
+            const remise = Math.min(totalBrut, Math.max(0, montantEntier(document.getElementById('caisse-remise').value)));
+            selectedCmd.remise = remise;
+            selectedCmd.total = totalBrut - remise;
+            document.getElementById('ticket-remise-val').textContent = remise > 0
+                ? '-' + remise.toLocaleString('fr') + ' ' + MONNAIE : '—';
+            document.getElementById('ticket-total').textContent = selectedCmd.total.toLocaleString('fr') + ' ' + MONNAIE;
+            buildShortcuts(selectedCmd.total);
+            calculerMonnaie();
+        }
+
         function selectMode(mode, el) {
             selectedMode = mode;
             document.querySelectorAll('.pay-btn').forEach(b => b.classList.remove('active'));
@@ -963,7 +986,7 @@
 
         function calculerMonnaie() {
             if (!selectedCmd) return;
-            const recu    = num(document.getElementById('montant-recu').value);
+            const recu    = montantEntier(document.getElementById('montant-recu').value);
             const total   = num(selectedCmd.total);
             const monnaie = Math.max(0, recu - total);
             const box     = document.getElementById('monnaie-box');
@@ -986,14 +1009,16 @@
         // FACTURE PROVISOIRE (avant paiement — n'affecte pas le statut)
         // ══════════════════════════════════════════════════════
         function buildTicketProvisoireHTML(cmd) {
+            const totalBrut = (cmd.items || []).reduce((sum, item) => sum + montantEntier(item.sous_total), 0)
+                + montantEntier(cmd.frais_livraison);
             const items = (cmd.items || []).map(it => {
                 const q  = num(it.quantite);
-                const st = num(it.sous_total);
+                const st = montantEntier(it.sous_total);
                 const pu = it.prix_unitaire != null ? num(it.prix_unitaire) : (q > 0 ? st / q : 0);
                 return `
                 <div class="tp-item">
                     <span>${q}× ${it.produit?.nom ?? ''}
-                        <span class="tp-item-pu">${num(pu).toLocaleString('fr')} ${MONNAIE} / unité</span>
+                        <span class="tp-item-pu">${montantEntier(pu).toLocaleString('fr')} ${MONNAIE} / unité</span>
                     </span>
                     <span>${st.toLocaleString('fr')} ${MONNAIE}</span>
                 </div>`;
@@ -1030,19 +1055,14 @@
                     color:#9299a8;margin-bottom:6px">Articles</div>
                 ${items}
                 <div class="tp-sep"></div>
-                ${num(cmd.remise) > 0 ? `
-                <div class="tp-line">
-                    <span>Remise</span>
-                    <span>-${num(cmd.remise).toLocaleString('fr')} ${MONNAIE}</span>
-                </div>` : ''}
                 ${hasFraisLivraison(cmd) ? `
                 <div class="tp-line">
                     <span>Frais de livraison</span>
-                    <span>+${num(cmd.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span>+${montantEntier(cmd.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
                 </div>` : ''}
                 <div class="tp-total">
                     <span>TOTAL À PAYER</span>
-                    <span style="color:#c9a96e">${num(cmd.total).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span style="color:#c9a96e">${totalBrut.toLocaleString('fr')} ${MONNAIE}</span>
                 </div>
                 <div class="tp-sep"></div>
                 <div class="tp-center" style="font-size:11px;color:#dc3545;font-weight:700;margin-top:8px;line-height:1.4">
@@ -1083,8 +1103,8 @@
         // ══════════════════════════════════════════════════════
         function encaisser() {
             if (!selectedCmd) return;
-            const recu = num(document.getElementById('montant-recu').value);
-            if (!recu || recu < num(selectedCmd.total)) {
+            const recu = montantEntier(document.getElementById('montant-recu').value);
+            if (recu < num(selectedCmd.total)) {
                 toastr.warning('Montant insuffisant.');
                 return;
             }
@@ -1103,6 +1123,7 @@
                 body: JSON.stringify({
                     mode:         selectedMode,
                     montant_recu: recu,
+                    remise:       montantEntier(document.getElementById('caisse-remise').value),
                     reference:    document.getElementById('ref-input').value || null,
                 }),
             })
@@ -1122,14 +1143,14 @@
 
                     document.getElementById('success-num').textContent   = d.commande_num;
                     document.getElementById('success-total').textContent =
-                        num(d.total).toLocaleString('fr') + ' ' + MONNAIE;
+                        montantEntier(d.total).toLocaleString('fr') + ' ' + MONNAIE;
                     document.getElementById('success-mode').textContent  =
                         modeLabels[d.mode] ?? d.mode;
                     document.getElementById('success-monnaie').innerHTML = num(d.monnaie_rendue) > 0
                         ? `<div style="background:rgba(255,255,255,.1);border-radius:10px;padding:10px 14px;margin-top:8px">
                             <div style="font-size:11px;color:rgba(255,255,255,.5)">MONNAIE À RENDRE</div>
                             <div style="font-size:24px;font-weight:800;color:#4ade80">
-                                ${num(d.monnaie_rendue).toLocaleString('fr')} ${MONNAIE}
+                                ${montantEntier(d.monnaie_rendue).toLocaleString('fr')} ${MONNAIE}
                             </div>
                             </div>`
                         : '';
@@ -1175,12 +1196,12 @@
             };
             const items = (d.items || []).map(it => {
                 const q  = num(it.quantite);
-                const st = num(it.sous_total);
+                const st = montantEntier(it.sous_total);
                 const pu = it.prix_unitaire != null ? num(it.prix_unitaire) : (q > 0 ? st / q : 0);
                 return `
                 <div class="tp-item">
                     <span>${q}× ${it.nom ?? ''}
-                        <span class="tp-item-pu">${num(pu).toLocaleString('fr')} ${MONNAIE} / unité</span>
+                        <span class="tp-item-pu">${montantEntier(pu).toLocaleString('fr')} ${MONNAIE} / unité</span>
                     </span>
                     <span>${st.toLocaleString('fr')} ${MONNAIE}</span>
                 </div>`;
@@ -1218,17 +1239,17 @@
                 ${num(d.remise) > 0 ? `
                 <div class="tp-line">
                     <span>Remise</span>
-                    <span>-${num(d.remise).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span>-${montantEntier(d.remise).toLocaleString('fr')} ${MONNAIE}</span>
                 </div>` : ''}
                 ${d.type === 'livraison' && num(d.frais_livraison) > 0 ? `
                 <div class="tp-line">
                     <span>Frais de livraison</span>
-                    <span>+${num(d.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span>+${montantEntier(d.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
                 </div>` : ''}
                 <div class="tp-total">
                     <span>TOTAL</span>
                     <span style="color:#c9a96e">
-                        ${num(Number(d.total || 0) + Number(d.frais_livraison || 0)).toLocaleString('fr')} ${MONNAIE}
+                        ${montantEntier(d.total).toLocaleString('fr')} ${MONNAIE}
                     </span>
                 </div>
                 <div class="tp-line" style="margin-top:4px">
@@ -1237,12 +1258,12 @@
                 </div>
                 <div class="tp-line">
                     <span>Montant reçu</span>
-                    <span>${num(d.montant_recu ?? d.total).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span>${montantEntier(d.montant_recu ?? d.total).toLocaleString('fr')} ${MONNAIE}</span>
                 </div>
                 ${num(d.monnaie_rendue) > 0 ? `
                 <div class="tp-line" style="color:#198754;font-weight:700">
                     <span>Monnaie rendue</span>
-                    <span>${num(Number(d.monnaie_rendue|| 0) - Number(d.frais_livraison || 0)).toLocaleString('fr')} ${MONNAIE}</span>
+                    <span>${montantEntier(d.monnaie_rendue).toLocaleString('fr')} ${MONNAIE}</span>
                 </div>` : ''}
                 <div class="tp-sep"></div>
                 <div class="tp-center" style="font-size:12px;color:#6b7280;margin-top:6px">
@@ -1370,12 +1391,12 @@
                             </span>
                             ${p.reference ? `<div style="font-size:10px;color:#9299a8">${p.reference}</div>` : ''}
                         </td>
-                        <td class="text-end fw-bold">${num(p.montant_recu).toLocaleString('fr')} ${MONNAIE}</td>
+                        <td class="text-end fw-bold">${montantEntier(p.montant_recu).toLocaleString('fr')} ${MONNAIE}</td>
                         <td class="text-end fw-bold" style="color:#c9a96e">
-                            ${num(Number(p.montant_du || 0) + Number(p.commande?.frais_livraison || 0)).toLocaleString('fr')} ${MONNAIE}
+                            ${montantEntier(p.montant_du).toLocaleString('fr')} ${MONNAIE}
                         </td>
-                        <td class="text-end" style="color:${num(p.monnaie_rendue - p.commande.frais_livraison ) > 0 ? '#198754' : '#9299a8'}">
-                            ${num(p.monnaie_rendue) > 0 ? num(p.monnaie_rendue - p.commande.frais_livraison).toLocaleString('fr')+' '+MONNAIE : '—'}
+                        <td class="text-end" style="color:${num(p.monnaie_rendue) > 0 ? '#198754' : '#9299a8'}">
+                            ${num(p.monnaie_rendue) > 0 ? montantEntier(p.monnaie_rendue).toLocaleString('fr')+' '+MONNAIE : '—'}
                         </td>
                         <td style="font-size:12px">${p.caissier?.name ?? '—'}</td>
                         <td style="font-size:12px;color:#9299a8">
@@ -1411,9 +1432,9 @@
             const nb  = num(stats?.count ?? paiements.length);
             const moy = nb > 0 ? ca / nb : 0;
 
-            document.getElementById('hist-ca').textContent  = ca.toLocaleString('fr') + ' ' + MONNAIE;
+            document.getElementById('hist-ca').textContent  = montantEntier(ca).toLocaleString('fr') + ' ' + MONNAIE;
             document.getElementById('hist-nb').textContent  = nb;
-            document.getElementById('hist-moy').textContent = num(moy).toLocaleString('fr') + ' ' + MONNAIE;
+            document.getElementById('hist-moy').textContent = montantEntier(moy).toLocaleString('fr') + ' ' + MONNAIE;
 
             if (paiements.length > 0) {
                 const modes = {};
@@ -1475,7 +1496,7 @@
                                     Paiement #${p.id}
                                 </div>
                                 <div style="font-size:22px;font-weight:800;color:#c9a96e;margin-bottom:12px">
-                                    ${num(p.montant_du).toLocaleString('fr')} ${MONNAIE}
+                                    ${montantEntier(p.montant_du).toLocaleString('fr')} ${MONNAIE}
                                 </div>
                                 <div class="d-flex flex-column gap-2">
                                     <div class="d-flex justify-content-between" style="font-size:13px">
@@ -1498,7 +1519,7 @@
                                     ${p.commande.type === 'livraison' && num(p.commande.frais_livraison) > 0 ? `
                                     <div class="d-flex justify-content-between" style="font-size:13px">
                                         <span class="text-muted">Frais de livraison</span>
-                                        <span style="color:#0d9fd8;font-weight:600">+${num(p.commande.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
+                                        <span style="color:#0d9fd8;font-weight:600">+${montantEntier(p.commande.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
                                     </div>` : ''}
                                     <div class="d-flex justify-content-between" style="font-size:13px">
                                         <span class="text-muted">Mode</span>
@@ -1506,12 +1527,12 @@
                                     </div>
                                     <div class="d-flex justify-content-between" style="font-size:13px">
                                         <span class="text-muted">Montant reçu</span>
-                                        <span class="fw-bold">${num(p.montant_recu).toLocaleString('fr')} ${MONNAIE}</span>
+                                        <span class="fw-bold">${montantEntier(p.montant_recu).toLocaleString('fr')} ${MONNAIE}</span>
                                     </div>
                                     ${num(p.monnaie_rendue) > 0 ? `
                                     <div class="d-flex justify-content-between" style="font-size:13px">
                                         <span class="text-muted">Monnaie rendue</span>
-                                        <span class="fw-bold text-success">${num(p.monnaie_rendue - p.commande.frais_livraison).toLocaleString('fr')} ${MONNAIE}</span>
+                                        <span class="fw-bold text-success">${montantEntier(p.monnaie_rendue).toLocaleString('fr')} ${MONNAIE}</span>
                                     </div>` : ''}
                                     ${p.reference ? `
                                     <div class="d-flex justify-content-between" style="font-size:13px">

@@ -14,9 +14,11 @@
             <span id="subtitle-count">{{ $commandes->total() }} commande(s)</span>
         </div>
     </div>
+    @if(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'))
     <a href="{{ route('commandes.create') }}" class="btn-new-cmd">
         <i class="bi bi-plus-lg"></i>Nouvelle commande
     </a>
+    @endif
 </div>
 
 {{-- ══ KPI RAPIDES ══ --}}
@@ -192,7 +194,7 @@
                         </td>
 
                         <td class="text-end cell-total">
-                            {{ number_format($cmd->total, 0, ',', ' ') }} F
+                            {{ number_format(\App\Montant::entierSuperieur($cmd->total), 0, ',', ' ') }} F
                         </td>
 
                         <td>
@@ -223,6 +225,7 @@
                                     title="Voir le détail">
                                     <i class="bi bi-eye"></i>
                                 </button>
+                                @if(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'))
                                 @if(!in_array($cmd->statut, ['payee','annulee']))
                                 <a href="{{ route('commandes.show', $cmd) }}"
                                     class="action-btn" title="Modifier">
@@ -236,6 +239,7 @@
                                     title="Annulerfff">
                                     <i class="bi bi-x-circle"></i>
                                 </button>
+                                @endif
                                 @endif
                             </div>
                         </td>
@@ -779,13 +783,14 @@
 
                 const actionsHtml = (() => {
                     let btns = '';
-                    if (!['payee','annulee','en_cuisson'].includes(d.statut)) {
+                    const canManageOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+                    if (canManageOrders && !['payee','annulee','en_cuisson'].includes(d.statut)) {
                         btns += `<a href="/commandes/${d.id}" class="btn btn-outline-dark flex-fill">
                             <i class="bi bi-pencil me-1"></i>Modifier
                         </a>`;
                     }
 
-                    if (!['payee','annulee','en_cuisson','prete'].includes(d.statut)) {
+                    if (canManageOrders && !['payee','annulee','en_cuisson','prete'].includes(d.statut)) {
                         btns += `<button class="btn btn-outline-danger"
                             onclick="annulerCmdModal(${d.id},'${d.numero}')">
                             <i class="bi bi-x-circle me-1"></i>Annuler
@@ -1034,14 +1039,15 @@
         }
 
         function buildActionsHtmlCmd(cmd) {
+            const canManageOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
             let html = `<button type="button" class="action-btn js-cmd-detail" data-cmd-id="${cmd.id}" title="Voir le détail"><i class="bi bi-eye"></i></button>`;
-            if (!['payee','annulee'].includes(cmd.statut)) {
+            if (canManageOrders && !['payee','annulee'].includes(cmd.statut)) {
                 html += `<a href="/commandes/${cmd.id}" class="action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>`;
             }
             if (cmd.statut === 'prete') {
                 html += `<a href="{{ route('caisse.index') }}" class="action-btn success" title="Encaisser"><i class="bi bi-currency-exchange me-1"></i></a>`;
             }
-            if (!['payee','annulee','prete','en_attente'].includes(cmd.statut)) {
+            if (canManageOrders && !['payee','annulee','prete','en_attente'].includes(cmd.statut)) {
                 html += `<button type="button" class="action-btn danger js-cmd-annuler" data-cmd-id="${cmd.id}" data-cmd-num="${cmd.numero}" title="Annuler"><i class="bi bi-x-circle"></i></button>`;
             }
             return html;

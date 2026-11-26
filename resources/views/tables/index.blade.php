@@ -73,7 +73,7 @@
                 </div>
                 @if($cmd)
                 <div class="mt-2 p-1 rounded" style="background:{{ $c }}15;font-size:11px;color:{{ $c }}">
-                    {{ $cmd->numero }} · {{ number_format($cmd->total,0,',',' ') }} F
+                    {{ $cmd->numero }} · {{ number_format(\App\Montant::entierSuperieur($cmd->total),0,',',' ') }} F
                 </div>
                 @endif
                 @if($table->statut === 'reservee' && $table->motif_reservation)

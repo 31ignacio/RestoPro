@@ -42,7 +42,7 @@
                 </div>
                 @if ($role === 'admin')
                     <div class="kpi-val">
-                        {{ number_format($stats['ca_jour'], 0, ',', ' ') }}
+                        {{ number_format(\App\Montant::entierSuperieur($stats['ca_jour']), 0, ',', ' ') }}
                         <span class="kpi-unit">F</span>
                     </div>
                     <div class="kpi-lbl">Chiffre d'affaires</div>
@@ -97,7 +97,7 @@
                 </div>
                 @if ($role === 'admin')
                     <div class="kpi-val">
-                        {{ number_format($stats['ticket_moyen'], 0, ',', ' ') }}
+                        {{ number_format(\App\Montant::entierSuperieur($stats['ticket_moyen']), 0, ',', ' ') }}
                         <span class="kpi-unit">F</span>
                     </div>
                     <div class="kpi-lbl">Ticket moyen</div>
@@ -159,7 +159,7 @@
                                         </span>
                                     </td>
                                     <td class="amount-cell">
-                                        {{ number_format($cmd->total, 0, ',', ' ') }} F
+                                        {{ number_format(\App\Montant::entierSuperieur($cmd->total), 0, ',', ' ') }} F
                                     </td>
                                     <td class="time-cell">
                                         <i class="bi bi-clock me-1 opacity-40"></i>

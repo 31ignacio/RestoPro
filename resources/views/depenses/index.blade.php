@@ -11,13 +11,13 @@
     <div class="col-6 col-md-3">
         <div class="kpi-card">
             <div class="kpi-label"><i class="bi bi-sun me-1"></i>Aujourd'hui</div>
-            <div class="kpi-val">{{ number_format($stats['total_jour'], 0, ',', ' ') }}<span>F</span></div>
+            <div class="kpi-val">{{ number_format(\App\Montant::entierSuperieur($stats['total_jour']), 0, ',', ' ') }}<span>F</span></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="kpi-card">
             <div class="kpi-label"><i class="bi bi-calendar3 me-1"></i>Ce mois</div>
-            <div class="kpi-val">{{ number_format($stats['total_mois'], 0, ',', ' ') }}<span>F</span></div>
+            <div class="kpi-val">{{ number_format(\App\Montant::entierSuperieur($stats['total_mois']), 0, ',', ' ') }}<span>F</span></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
@@ -34,7 +34,7 @@
                 {{ $topCat ? ucfirst($topCat->categorie) : '—' }}
             </div>
             @if($topCat)
-            <div class="kpi-sub">{{ number_format($topCat->total, 0, ',', ' ') }} F</div>
+            <div class="kpi-sub">{{ number_format(\App\Montant::entierSuperieur($topCat->total), 0, ',', ' ') }} F</div>
             @endif
         </div>
     </div>
@@ -71,7 +71,7 @@
                     <div class="rep-track">
                         <div class="rep-fill" style="width:{{ $pct }}%"></div>
                     </div>
-                    <div class="rep-val">{{ number_format($cat->total, 0, ',', ' ') }} F</div>
+                    <div class="rep-val">{{ number_format(\App\Montant::entierSuperieur($cat->total), 0, ',', ' ') }} F</div>
                 </div>
                 @endforeach
             </div>
@@ -116,7 +116,7 @@
                                 <span class="cat-pill">{{ ucfirst($dep->categorie) }}</span>
                             </td>
                             <td class="text-end td-amt">
-                                {{ number_format($dep->montant, 0, ',', ' ') }}<span class="amt-cur">F</span>
+                                {{ number_format(\App\Montant::entierSuperieur($dep->montant), 0, ',', ' ') }}<span class="amt-cur">F</span>
                             </td>
                             <td class="d-none d-lg-table-cell td-date">
                                 {{ $dep->date_depense->format('d/m/Y') }}
@@ -171,7 +171,7 @@
                     </div>
                     <div class="mob-right">
                         <div class="mob-amt">
-                            {{ number_format($dep->montant, 0, ',', ' ') }}<span>F</span>
+                            {{ number_format(\App\Montant::entierSuperieur($dep->montant), 0, ',', ' ') }}<span>F</span>
                         </div>
                         <div class="act-grp act-grp--sm">
                             <button class="act-btn" onclick="showDetail({{ $dep->id }})">

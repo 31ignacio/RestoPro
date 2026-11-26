@@ -6,9 +6,10 @@
 @section('content')
 
 @php
-    $peutAnnuler = $commande->statut === 'en_attente' && !$commande->deja_envoyee_cuisine;
-    $peutAjouter = in_array($commande->statut, ['en_attente', 'prete'], true);
-    $peutModifierLigne = fn($item) => $item->statut === 'en_attente';
+    $peutGererCommande = auth()->user() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+    $peutAnnuler = $peutGererCommande && $commande->statut === 'en_attente' && !$commande->deja_envoyee_cuisine;
+    $peutAjouter = $peutGererCommande && in_array($commande->statut, ['en_attente', 'prete'], true);
+    $peutModifierLigne = fn($item) => $peutGererCommande && $item->statut === 'en_attente';
     $itemsParVague = $commande->items->groupBy('vague')->sortKeys();
     $plusieursVagues = $itemsParVague->count() > 1;
     $fmtQty = fn($q) => rtrim(rtrim(number_format((float) $q, 2, ',', ' '), '0'), ',');
@@ -53,9 +54,9 @@
                 </div>
                 <div class="cd-info-cell">
                     <div class="cd-info-lbl">Total</div>
-                    <div class="cd-info-total">{{ number_format($commande->total, 0, ',', ' ') }} F</div>
+                    <div class="cd-info-total">{{ number_format(\App\Montant::entierSuperieur($commande->total), 0, ',', ' ') }} F</div>
                     @if($estLivraison && $commande->frais_livraison > 0)
-                    <div class="cd-info-sub"><i class="bi bi-bicycle"></i>dont {{ number_format($commande->frais_livraison, 0, ',', ' ') }} F livraison</div>
+                    <div class="cd-info-sub"><i class="bi bi-bicycle"></i>dont {{ number_format(\App\Montant::entierSuperieur($commande->frais_livraison), 0, ',', ' ') }} F livraison</div>
                     @endif
                 </div>
             </div>
@@ -116,8 +117,8 @@
                             <tr id="item-row-{{ $item->id }}" class="{{ !$editable && $item->statut === 'prete' ? 'cd-row-muted' : '' }}"
                                 data-produit="{{ $item->produit->nom }}"
                                 data-qte="{{ $fmtQty($item->quantite) }}"
-                                data-pu="{{ number_format($item->prix_unitaire, 0, ',', ' ') }} F"
-                                data-st="{{ number_format($item->sous_total, 0, ',', ' ') }} F"
+                                data-pu="{{ number_format(\App\Montant::entierSuperieur($item->prix_unitaire), 0, ',', ' ') }} F"
+                                data-st="{{ number_format(\App\Montant::entierSuperieur($item->sous_total), 0, ',', ' ') }} F"
                                 data-notes="{{ $item->notes ?? '—' }}">
                                 <td class="ps-4 fw-500">
                                     {{ $item->produit->nom }}
@@ -126,8 +127,8 @@
                                     @endif
                                 </td>
                                 <td class="text-center">{{ $fmtQty($item->quantite) }}</td>
-                                <td class="text-end">{{ number_format($item->prix_unitaire, 0, ',', ' ') }} F</td>
-                                <td class="text-end cd-cell-total">{{ number_format($item->sous_total, 0, ',', ' ') }} F</td>
+                                <td class="text-end">{{ number_format(\App\Montant::entierSuperieur($item->prix_unitaire), 0, ',', ' ') }} F</td>
+                                <td class="text-end cd-cell-total">{{ number_format(\App\Montant::entierSuperieur($item->sous_total), 0, ',', ' ') }} F</td>
                                 <td class="cd-cell-notes">{{ $item->notes ?? '—' }}</td>
                                 <td>
                                     @if($editable)
@@ -143,24 +144,24 @@
                     <tfoot>
                         <tr>
                             <td colspan="4" class="text-end text-muted ps-4">Sous-total</td>
-                            <td class="text-end" colspan="2">{{ number_format($commande->sous_total, 0, ',', ' ') }} F</td>
+                            <td class="text-end" colspan="2">{{ number_format(\App\Montant::entierSuperieur($commande->sous_total), 0, ',', ' ') }} F</td>
                         </tr>
                         @if($commande->remise > 0)
                         <tr>
                             <td colspan="4" class="text-end text-muted">Remise</td>
-                            <td class="text-end text-danger" colspan="2">-{{ number_format($commande->remise, 0, ',', ' ') }} F</td>
+                            <td class="text-end text-danger" colspan="2">-{{ number_format(\App\Montant::entierSuperieur($commande->remise), 0, ',', ' ') }} F</td>
                         </tr>
                         @endif
                         @if($estLivraison && $commande->frais_livraison > 0)
                         <tr>
                             <td colspan="4" class="text-end text-muted"><i class="bi bi-bicycle me-1"></i>Frais de livraison</td>
-                            <td class="text-end cd-cell-livraison" colspan="2">+{{ number_format($commande->frais_livraison, 0, ',', ' ') }} F</td>
+                            <td class="text-end cd-cell-livraison" colspan="2">+{{ number_format(\App\Montant::entierSuperieur($commande->frais_livraison), 0, ',', ' ') }} F</td>
                         </tr>
                         @endif
                         <tr class="cd-total-row">
                             <td colspan="4" class="text-end fw-bold">TOTAL</td>
                             <td class="text-end cd-cell-total-final" colspan="2">
-                                {{ number_format($commande->total, 0, ',', ' ') }} F
+                                {{ number_format(\App\Montant::entierSuperieur($commande->total), 0, ',', ' ') }} F
                             </td>
                         </tr>
                     </tfoot>
@@ -171,23 +172,23 @@
             <div class="cd-mobile-totaux">
                 <div class="cd-total-line">
                     <span>Sous-total</span>
-                    <span>{{ number_format($commande->sous_total, 0, ',', ' ') }} F</span>
+                    <span>{{ number_format(\App\Montant::entierSuperieur($commande->sous_total), 0, ',', ' ') }} F</span>
                 </div>
                 @if($commande->remise > 0)
                 <div class="cd-total-line cd-total-line-danger">
                     <span>Remise</span>
-                    <span>-{{ number_format($commande->remise, 0, ',', ' ') }} F</span>
+                    <span>-{{ number_format(\App\Montant::entierSuperieur($commande->remise), 0, ',', ' ') }} F</span>
                 </div>
                 @endif
                 @if($estLivraison && $commande->frais_livraison > 0)
                 <div class="cd-total-line cd-total-line-livraison">
                     <span><i class="bi bi-bicycle me-1"></i>Frais de livraison</span>
-                    <span>+{{ number_format($commande->frais_livraison, 0, ',', ' ') }} F</span>
+                    <span>+{{ number_format(\App\Montant::entierSuperieur($commande->frais_livraison), 0, ',', ' ') }} F</span>
                 </div>
                 @endif
                 <div class="cd-total-line cd-total-line-final">
                     <span>TOTAL</span>
-                    <span>{{ number_format($commande->total, 0, ',', ' ') }} F</span>
+                    <span>{{ number_format(\App\Montant::entierSuperieur($commande->total), 0, ',', ' ') }} F</span>
                 </div>
             </div>
         </div>
@@ -279,7 +280,7 @@
                     <div class="col-6 col-md-4 add-prod-item" data-search="{{ strtolower($p->nom) }}">
                         <div class="cd-prod-card" onclick="ajouterItemExistant({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ $p->prix }})">
                             <div class="cd-prod-nom">{{ $p->nom }}</div>
-                            <div class="cd-prod-prix">{{ number_format($p->prix, 0, ',', ' ') }} F</div>
+                            <div class="cd-prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                         </div>
                     </div>
                     @endforeach

@@ -98,6 +98,13 @@ Route::middleware(['auth', 'actif'])->group(function () {
 
     // ── ADMIN + SERVEUR + CAISSIER ─────────────────
     Route::middleware('role:admin,serveur,caissier')->group(function () {
+        Route::get('commandes', [App\Http\Controllers\CommandeController::class, 'index'])->name('commandes.index');
+        Route::get('commandes/{commande}', [App\Http\Controllers\CommandeController::class, 'show'])->whereNumber('commande')->name('commandes.show');
+        Route::patch('tables/{table}/statut', [App\Http\Controllers\TableController::class, 'changerStatut'])->name('tables.statut');
+        Route::resource('tables', App\Http\Controllers\TableController::class);
+    });
+
+    Route::middleware('role:admin,serveur')->group(function () {
 
         // ✅ Route spécifique AVANT le resource commandes
         Route::delete(
@@ -105,9 +112,11 @@ Route::middleware(['auth', 'actif'])->group(function () {
             [App\Http\Controllers\CommandeController::class, 'removeItem']
         )->name('commandes.items.destroy');
 
-        Route::patch('tables/{table}/statut', [App\Http\Controllers\TableController::class, 'changerStatut'])->name('tables.statut');
-        Route::resource('tables',    App\Http\Controllers\TableController::class);
-        Route::resource('commandes', App\Http\Controllers\CommandeController::class);
+        Route::get('commandes/create', [App\Http\Controllers\CommandeController::class, 'create'])->name('commandes.create');
+        Route::post('commandes', [App\Http\Controllers\CommandeController::class, 'store'])->name('commandes.store');
+        Route::put('commandes/{commande}', [App\Http\Controllers\CommandeController::class, 'update'])->name('commandes.update');
+        Route::patch('commandes/{commande}', [App\Http\Controllers\CommandeController::class, 'update']);
+        Route::delete('commandes/{commande}', [App\Http\Controllers\CommandeController::class, 'destroy'])->name('commandes.destroy');
     });
 
     // ── CAISSE ─────────────────────────────────────

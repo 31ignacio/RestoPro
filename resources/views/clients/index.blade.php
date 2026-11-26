@@ -49,7 +49,7 @@
             </div>
             <div>
                 <div class="kpi-val" style="font-size:18px">
-                    {{ number_format($stats['ca_total'], 0, ',', ' ') }}<small style="font-size:12px"> F</small>
+                    {{ number_format(\App\Montant::entierSuperieur($stats['ca_total']), 0, ',', ' ') }}<small style="font-size:12px"> F</small>
                 </div>
                 <div class="kpi-label">CA total généré</div>
             </div>
@@ -172,7 +172,7 @@
 
                     <td class="text-end" data-label="CA généré">
                         <span class="fw-bold" style="color:#c9a96e;font-size:13px">
-                            {{ number_format($cl->commandes_sum_total ?? 0, 0, ',', ' ') }} F
+                            {{ number_format(\App\Montant::entierSuperieur($cl->commandes_sum_total ?? 0), 0, ',', ' ') }} F
                         </span>
                     </td>
 

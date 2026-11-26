@@ -530,7 +530,7 @@ body{font-family:var(--sans);background:radial-gradient(ellipse at 5% 0%,rgba(20
         </div>
       </div>
       <div class="cmd-total" id="total-{{ $cmd->id }}">
-        {{ number_format($cmd->total, 0, ',', ' ') }} {{ $restaurant['monnaie'] }}
+        {{ number_format(\App\Montant::entierSuperieur($cmd->total), 0, ',', ' ') }} {{ $restaurant['monnaie'] }}
       </div>
     </div>
 
@@ -568,7 +568,7 @@ body{font-family:var(--sans);background:radial-gradient(ellipse at 5% 0%,rgba(20
             @endif
           </span>
         </div>
-        <span class="item-px">{{ number_format($item->sous_total, 0, ',', ' ') }} {{ $restaurant['monnaie'] }}</span>
+        <span class="item-px">{{ number_format(\App\Montant::entierSuperieur($item->sous_total), 0, ',', ' ') }} {{ $restaurant['monnaie'] }}</span>
       </div>
       @endforeach
     </div>
@@ -699,7 +699,7 @@ body{font-family:var(--sans);background:radial-gradient(ellipse at 5% 0%,rgba(20
                onerror="this.src='https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=100&q=60'" loading="lazy">
           <div style="flex:1;min-width:0">
             <div class="cat-nom">{{ $p->nom }}</div>
-            <div class="cat-px">{{ number_format($p->prix,0,',',' ') }} {{ $restaurant['monnaie'] }}</div>
+            <div class="cat-px">{{ number_format(\App\Montant::entierSuperieur($p->prix),0,',',' ') }} {{ $restaurant['monnaie'] }}</div>
           </div>
           <div id="catp-ctrl-{{ $p->id }}">
             <button class="add-btn" type="button"
@@ -858,7 +858,7 @@ function fmtQty(v){
   return s.replace('.',',');
 }
 function fmtMoney(v){
-  return Math.round(v).toLocaleString('fr')+' '+MON;
+  return Math.ceil(Number(Number(v).toFixed(2))).toLocaleString('fr')+' '+MON;
 }
 function escapeHtml(value){
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));

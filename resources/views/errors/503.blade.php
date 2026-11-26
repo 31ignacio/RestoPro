@@ -7,6 +7,13 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
+        @keyframes error-enter { from { opacity:0; transform:translateY(22px) scale(.98); } to { opacity:1; transform:none; } }
+        @keyframes error-float { 0%,100% { transform:translateY(-7px) rotate(-2deg); } 50% { transform:translateY(7px) rotate(2deg); } }
+        @keyframes error-glow { to { opacity:.42; transform:scale(1.12); } }
+        .page { animation:error-enter .75s cubic-bezier(.2,.8,.2,1) both; }
+        .error-code { animation:error-float 5s ease-in-out infinite; }
+        .bg-image { animation:error-glow 18s ease-in-out infinite alternate; }
+        @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; scroll-behavior:auto!important; } }
 
         body {
             min-height: 100vh;

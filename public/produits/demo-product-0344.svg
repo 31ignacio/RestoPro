@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Illustration de plat 0344">
+ <defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(328 42% 91%)"/><stop offset="1" stop-color="hsl(45 48% 78%)"/></linearGradient>
+  <radialGradient id="plate" cx="42%" cy="32%"><stop stop-color="#fff"/><stop offset="1" stop-color="#eee9dd"/></radialGradient>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#38281c" flood-opacity=".2"/></filter>
+ </defs>
+ <rect width="640" height="480" fill="url(#bg)"/>
+ <circle cx="86" cy="76" r="50" fill="#fff" opacity=".19"/><circle cx="566" cy="410" r="78" fill="#fff" opacity=".16"/>
+ <ellipse cx="320" cy="252" rx="190" ry="174" fill="#57402d" opacity=".16" transform="translate(0 10)"/>
+ <ellipse cx="320" cy="240" rx="190" ry="174" fill="url(#plate)" filter="url(#shadow)"/>
+ <ellipse cx="320" cy="240" rx="153" ry="139" fill="#f8f3e8" stroke="#ded6c8" stroke-width="3"/>
+ <ellipse cx="320" cy="240" rx="127" ry="112" fill="hsl(328 38% 85%)" opacity=".46"/>
+ <g><ellipse cx="356" cy="251" rx="20" ry="13.6" fill="hsl(45 76% 48%)" transform="rotate(74 356 251)"/><ellipse cx="239" cy="198" rx="11" ry="7.48" fill="#6b8d45" transform="rotate(3 239 198)"/><ellipse cx="322" cy="145" rx="15" ry="10.2" fill="#e7b85d" transform="rotate(22 322 145)"/><ellipse cx="405" cy="282" rx="19" ry="12.92" fill="hsl(45 76% 48%)" transform="rotate(41 405 282)"/><ellipse cx="288" cy="229" rx="10" ry="6.8" fill="#6b8d45" transform="rotate(60 288 229)"/><ellipse cx="371" cy="176" rx="14" ry="9.52" fill="#e7b85d" transform="rotate(79 371 176)"/><ellipse cx="254" cy="313" rx="18" ry="12.24" fill="hsl(45 76% 48%)" transform="rotate(8 254 313)"/><ellipse cx="337" cy="260" rx="9" ry="6.12" fill="#6b8d45" transform="rotate(27 337 260)"/><ellipse cx="220" cy="207" rx="13" ry="8.84" fill="#e7b85d" transform="rotate(46 220 207)"/></g>
+ <path d="M223 224c25-43 64-49 100-22 30 22 45 46 26 75-18 27-63 34-100 14-34-18-44-38-26-67z" fill="hsl(328 68% 43%)" opacity=".88"/>
+ <path d="M292 168c33-19 83-2 94 28 9 25-13 42-45 41-35-1-67-23-65-44 1-11 7-18 16-25z" fill="hsl(45 78% 49%)" opacity=".8"/>
+ <g fill="#527445"><path d="M390 270q32-44 52-18-18 31-52 18z"/><path d="M194 284q-24-36-43-14 11 26 43 14z"/><path d="M338 315q28-28 42-5-17 23-42 5z"/></g>
+ <g fill="#fff" opacity=".5"><circle cx="274" cy="214" r="6"/><circle cx="357" cy="227" r="5"/><circle cx="292" cy="290" r="4"/><circle cx="382" cy="287" r="6"/></g>
+ <text x="320" y="440" text-anchor="middle" fill="#55483b" opacity=".72" font-family="Arial,sans-serif" font-size="17" letter-spacing="4">RESTOPRO · 0344</text>
+</svg>
