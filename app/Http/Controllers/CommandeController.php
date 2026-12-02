@@ -2,6 +2,7 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
+use App\StockService;
 use App\Models\{Commande, CommandeItem, TableRestaurant, Client, Produit, Notification};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,10 +42,41 @@ class CommandeController extends Controller
         return view('commandes.index', compact('commandes'));
     }
 
+    public function poll(Request $request)
+    {
+        $dates = $request->validate([
+            'debut' => 'nullable|date_format:Y-m-d',
+            'fin' => 'nullable|date_format:Y-m-d',
+        ]);
+        $debut = $dates['debut'] ?? today()->format('Y-m-d');
+        $fin = $dates['fin'] ?? today()->format('Y-m-d');
+
+        $commandes = Commande::with(['table', 'serveur', 'client'])
+            ->withCount('items')
+            ->whereDate('created_at', '>=', $debut)
+            ->whereDate('created_at', '<=', $fin)
+            ->latest()
+            ->get()
+            ->map(fn ($commande) => [
+                'id' => $commande->id,
+                'numero' => $commande->numero,
+                'statut' => $commande->statut,
+                'type' => $commande->type,
+                'total' => $commande->total,
+                'created_at' => $commande->created_at,
+                'table' => $commande->table,
+                'serveur' => $commande->serveur,
+                'client' => $commande->client,
+                'items_count' => $commande->items_count,
+            ]);
+
+        return response()->json($commandes);
+    }
+
     public function create()
     {
         $tables   = TableRestaurant::where('actif', true)->orderBy('numero')->get();
-        $produits = Produit::with('categorie')
+        $produits = Produit::with(['categorie', 'stock'])
             ->where('disponible', true)
             ->orderBy('ordre')
             ->get()
@@ -72,6 +104,11 @@ class CommandeController extends Controller
 
         DB::beginTransaction();
         try {
+            if ($messageStock = $this->verifierDisponibiliteStock($request->items)) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => $messageStock], 422);
+            }
+
             $commande = Commande::create([
                 'numero'        => Commande::genererNumero(),
                 'table_id'      => $request->table_id,
@@ -90,6 +127,11 @@ class CommandeController extends Controller
             foreach ($request->items as $item) {
                 $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
+                $erreurStock = $this->reserverQuantiteProduit($produit, (float) $item['quantite'], $commande->id, 'Réservation commande '.$commande->numero);
+                if ($erreurStock) {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => $erreurStock], 422);
+                }
                 $prixUnitaire = Montant::entierSuperieur($produit->prix);
                 $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
                 $sousTotal += $ligne;
@@ -102,6 +144,7 @@ class CommandeController extends Controller
                     'sous_total'    => $ligne,
                     'notes'         => $item['notes'] ?? null,
                     'statut'        => 'en_attente',
+                    'stock_reserve' => $produit->gerer_stock,
                     'vague'         => 1,
                 ]);
             }
@@ -151,7 +194,7 @@ class CommandeController extends Controller
         }
 
         // Charger les produits pour la vue show (ajout d'articles)
-        $produits = \App\Models\Produit::with('categorie')
+        $produits = \App\Models\Produit::with(['categorie', 'stock'])
             ->where('disponible', true)
             ->orderBy('ordre')
             ->get();
@@ -245,14 +288,18 @@ class CommandeController extends Controller
             'motif_annulation' => 'nullable|string|max:1000',
         ]);
 
-        $commande->update([
-            'statut'           => 'annulee',
-            'motif_annulation' => $validated['motif_annulation'] ?: null,
-        ]);
-
-        if ($commande->table_id) {
-            TableRestaurant::find($commande->table_id)->update(['statut' => 'libre']);
-        }
+        DB::transaction(function () use ($commande, $validated) {
+            foreach ($commande->items as $item) {
+                app(StockService::class)->liberer($item, auth()->id(), 'Libération commande annulée '.$commande->numero);
+            }
+            $commande->update([
+                'statut'           => 'annulee',
+                'motif_annulation' => $validated['motif_annulation'] ?: null,
+            ]);
+            if ($commande->table_id) {
+                TableRestaurant::find($commande->table_id)?->update(['statut' => 'libre']);
+            }
+        });
 
         return response()->json(['success' => true, 'message' => 'Commande annulée.']);
     }
@@ -281,7 +328,10 @@ class CommandeController extends Controller
             ], 422);
         }
 
-        $item->delete();
+        DB::transaction(function () use ($item, $commande) {
+            app(StockService::class)->liberer($item, auth()->id(), 'Article retiré de la commande '.$commande->numero);
+            $item->delete();
+        });
         $commande->calculerTotal();
         $this->notifierModificationCuisine($commande);
         return response()->json(['success' => true, 'message' => 'Article retiré.', 'total' => $commande->total]);
@@ -308,6 +358,43 @@ class CommandeController extends Controller
             'user_id' => $commande->cuisinier_id,
             'lue' => false,
         ]);
+    }
+
+    private function verifierDisponibiliteStock(array $items, ?Commande $commande = null): ?string
+    {
+        $quantites = [];
+        if ($commande) {
+            foreach ($commande->items as $itemExistant) {
+                if (! $itemExistant->stock_reserve) {
+                    $quantites[$itemExistant->produit_id] = ($quantites[$itemExistant->produit_id] ?? 0) + (float) $itemExistant->quantite;
+                }
+            }
+        }
+        foreach ($items as $item) {
+            $id = (int) $item['produit_id'];
+            $quantites[$id] = ($quantites[$id] ?? 0) + (float) $item['quantite'];
+        }
+        foreach ($quantites as $produitId => $quantiteDemandee) {
+            $produit = Produit::find($produitId);
+            if (! $produit || ! $produit->gerer_stock) continue;
+            $stock = \App\Models\Stock::where('produit_id', $produitId)->lockForUpdate()->first();
+            $disponible = (float) ($stock?->quantite ?? 0);
+            if ($disponible < $quantiteDemandee) {
+                return $produit->nom.' : quantité insuffisante. Disponible : '.$disponible.' '.($stock?->unite ?? 'unité(s)').'.';
+            }
+        }
+        return null;
+    }
+
+    private function reserverQuantiteProduit(Produit $produit, float $quantite, int $commandeId, string $motif): ?string
+    {
+        if (! $produit->gerer_stock) return null;
+        $stockRestant = app(StockService::class)->reserver($produit, $quantite, $commandeId, auth()->id(), $motif);
+        if ($stockRestant === null) {
+            $stock = \App\Models\Stock::where('produit_id', $produit->id)->first();
+            return $produit->nom.' : quantitÃ© insuffisante. Disponible : '.($stock?->quantite ?? 0).' '.($stock?->unite ?? 'unitÃ©(s)').'.';
+        }
+        return null;
     }
 
     // Transitions valides : clé = statut actuel, valeur = statuts autorisés à suivre
@@ -345,12 +432,33 @@ class CommandeController extends Controller
 
             DB::beginTransaction();
             try {
+                if ($messageStock = $this->verifierDisponibiliteStock($request->items, $commande)) {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => $messageStock], 422);
+                }
+
+                foreach ($commande->items as $itemExistant) {
+                    if (! $itemExistant->stock_reserve && $itemExistant->produit->gerer_stock) {
+                        $erreurStock = $this->reserverQuantiteProduit($itemExistant->produit, (float) $itemExistant->quantite, $commande->id, 'Réservation commande '.$commande->numero);
+                        if ($erreurStock) {
+                            DB::rollBack();
+                            return response()->json(['success' => false, 'message' => $erreurStock], 422);
+                        }
+                        $itemExistant->update(['stock_reserve' => true]);
+                    }
+                }
+
                 if ($statutActuel === 'en_attente') {
                     // ── Cas 1 : la commande n'a pas encore été envoyée en cuisine.
                     // Modification "normale" : on fusionne avec les lignes existantes
                     // de la vague en cours.
                     foreach ($request->items as $item) {
                         $produit = Produit::findOrFail($item['produit_id']);
+                        $erreurStock = $this->reserverQuantiteProduit($produit, (float) $item['quantite'], $commande->id, 'Réservation commande '.$commande->numero);
+                        if ($erreurStock) {
+                            DB::rollBack();
+                            return response()->json(['success' => false, 'message' => $erreurStock], 422);
+                        }
                         $existing = $commande->items()
                             ->where('produit_id', $produit->id)
                             ->where('vague', $commande->vague_actuelle)
@@ -363,6 +471,7 @@ class CommandeController extends Controller
                                 'prix_unitaire' => $prixUnitaire,
                                 'quantite'   => $nouvelleQte,
                                 'sous_total' => Montant::entierSuperieur($nouvelleQte * $prixUnitaire),
+                                'stock_reserve' => $produit->gerer_stock || $existing->stock_reserve,
                             ]);
                         } else {
                             $prixUnitaire = Montant::entierSuperieur($produit->prix);
@@ -374,6 +483,7 @@ class CommandeController extends Controller
                                 'sous_total'    => Montant::entierSuperieur($item['quantite'] * $prixUnitaire),
                                 'notes'         => $item['notes'] ?? null,
                                 'statut'        => 'en_attente',
+                                'stock_reserve' => $produit->gerer_stock,
                                 'vague'         => $commande->vague_actuelle,
                             ]);
                         }
@@ -389,6 +499,11 @@ class CommandeController extends Controller
 
                     foreach ($request->items as $item) {
                         $produit = Produit::findOrFail($item['produit_id']);
+                        $erreurStock = $this->reserverQuantiteProduit($produit, (float) $item['quantite'], $commande->id, 'Réservation commande '.$commande->numero);
+                        if ($erreurStock) {
+                            DB::rollBack();
+                            return response()->json(['success' => false, 'message' => $erreurStock], 422);
+                        }
                         $prixUnitaire = Montant::entierSuperieur($produit->prix);
                         CommandeItem::create([
                             'commande_id'   => $commande->id,
@@ -398,6 +513,7 @@ class CommandeController extends Controller
                             'sous_total'    => Montant::entierSuperieur($item['quantite'] * $prixUnitaire),
                             'notes'         => $item['notes'] ?? null,
                             'statut'        => 'en_attente',
+                            'stock_reserve' => $produit->gerer_stock,
                             'vague'         => $nouvelleVague,
                         ]);
                     }
@@ -437,11 +553,13 @@ class CommandeController extends Controller
             $statutActuel  = $commande->statut;
 
             $estCuisineOuAdmin = $user && ($user->hasRole('cuisinier') || $user->hasRole('admin'));
+            $estServeurQuiSert = $user && $user->hasRole('serveur')
+                && $statutActuel === 'prete' && $nouveauStatut === 'servie';
 
-            if (!$estCuisineOuAdmin) {
+            if (!$estCuisineOuAdmin && !$estServeurQuiSert) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Seule la cuisine peut faire évoluer cette commande.',
+                    'message' => 'Vous ne pouvez pas effectuer cette transition.',
                 ], 403);
             }
 
@@ -460,7 +578,16 @@ class CommandeController extends Controller
                 ], 422);
             }
 
-           $commande->update(['statut' => $nouveauStatut]);
+           if ($nouveauStatut === 'annulee') {
+               DB::transaction(function () use ($commande) {
+                   foreach ($commande->items as $item) {
+                       app(StockService::class)->liberer($item, auth()->id(), 'Libération commande annulée '.$commande->numero);
+                   }
+                   $commande->update(['statut' => 'annulee']);
+               });
+           } else {
+               $commande->update(['statut' => $nouveauStatut]);
+           }
 
 // ✅ Dès la première fois que la commande part en cuisine, elle est
 // définitivement marquée comme "transmise" — même si elle revient

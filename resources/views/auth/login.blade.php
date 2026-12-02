@@ -547,8 +547,8 @@
                 <circle cx="32" cy="13" r="4" />
                 <path d="M8 46c0-14 10-25 24-25s24 11 24 25z" />
                 <rect x="4" y="48" width="56" height="5" rx="2.5" />
-                <path d="M18 40c1-7 6-12 12-14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"
-                    fill="none" opacity=".35" />
+                <path d="M18 40c1-7 6-12 12-14" stroke="#fff" stroke-width="2.5" stroke-linecap="round" fill="none"
+                    opacity=".35" />
             </svg>
         </div>
 
@@ -623,7 +623,8 @@
 
         <div class="divider" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M6 2v7a2 2 0 0 0 1.5 1.9V22h2V10.9A2 2 0 0 0 11 9V2h-1.5v5.5H8.8V2H7.2v5.5H6.5V2zM17 2c-2 1-3.5 3.6-3.5 7 0 2 1 3.2 2.5 3.6V22h2z" />
+                <path
+                    d="M6 2v7a2 2 0 0 0 1.5 1.9V22h2V10.9A2 2 0 0 0 11 9V2h-1.5v5.5H8.8V2H7.2v5.5H6.5V2zM17 2c-2 1-3.5 3.6-3.5 7 0 2 1 3.2 2.5 3.6V22h2z" />
             </svg>
         </div>
         <p class="footer-text">RestoPro, votre partenaire restauration</p>
@@ -650,7 +651,9 @@
                         const box = f.closest('.field');
                         box.classList.add('has-error');
                         f.addEventListener(f.tagName === 'SELECT' ? 'change' : 'input',
-                            () => box.classList.remove('has-error'), { once: true });
+                            () => box.classList.remove('has-error'), {
+                                once: true
+                            });
                     }
                 });
                 return;

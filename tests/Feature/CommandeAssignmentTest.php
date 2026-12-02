@@ -93,6 +93,65 @@ class CommandeAssignmentTest extends TestCase
         $this->assertTrue($commande->canBeManagedBy($cook));
     }
 
+    public function test_server_can_mark_a_ready_order_as_served(): void
+    {
+        $roleServeur = Role::create(['nom' => 'serveur', 'label' => 'Serveur']);
+        $server = User::create([
+            'name' => 'Server',
+            'email' => 'server-ready@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $roleServeur->id,
+            'actif' => true,
+        ]);
+        $commande = Commande::create([
+            'numero' => 'CMD-TEST-READY',
+            'user_id' => $server->id,
+            'statut' => 'prete',
+            'type' => 'sur_place',
+            'sous_total' => 0,
+            'remise' => 0,
+            'total' => 0,
+        ]);
+
+        $this->actingAs($server)
+            ->putJson('/commandes/'.$commande->id, ['statut' => 'servie'])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('commandes', [
+            'id' => $commande->id,
+            'statut' => 'servie',
+        ]);
+    }
+
+    public function test_command_poll_returns_orders_for_the_selected_dates(): void
+    {
+        $roleServeur = Role::create(['nom' => 'serveur', 'label' => 'Serveur']);
+        $server = User::create([
+            'name' => 'Server',
+            'email' => 'server-poll@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $roleServeur->id,
+            'actif' => true,
+        ]);
+        $commande = Commande::create([
+            'numero' => 'CMD-TEST-POLL',
+            'user_id' => $server->id,
+            'statut' => 'prete',
+            'type' => 'sur_place',
+            'sous_total' => 1000,
+            'remise' => 0,
+            'total' => 1000,
+        ]);
+
+        $this->actingAs($server)
+            ->getJson('/commandes/poll?debut='.today()->format('Y-m-d').'&fin='.today()->format('Y-m-d'))
+            ->assertOk()
+            ->assertJsonPath('0.id', $commande->id)
+            ->assertJsonPath('0.numero', $commande->numero)
+            ->assertJsonPath('0.statut', 'prete');
+    }
+
     public function test_delivery_command_can_store_livreur_and_delivery_fee(): void
     {
         $roleServeur = Role::create(['nom' => 'serveur', 'label' => 'Serveur']);

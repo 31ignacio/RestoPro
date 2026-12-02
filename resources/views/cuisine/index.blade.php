@@ -343,12 +343,17 @@ async function poll() {
         const newIds = new Set(cmds.map(c => c.id));
         cmds.forEach(c => {
             if (!knownIds.has(c.id)) {
-                beep(880, 200);
-                setTimeout(() => beep(1100, 200), 250);
                 toastr.info(`Nouvelle commande : ${c.numero}`, 'Cuisine');
                 knownIds.add(c.id);
             }
         });
+        window.orderAlarm.sync(cmds
+            .filter(c => c.statut === 'en_attente')
+            .map(c => ({
+                key: `cuisine-${c.id}`,
+                type: 'cuisine',
+                message: `Nouvelle commande. Veuillez prendre la commande ${c.numero}`,
+            })));
 
         // Mettre à jour les colonnes
         const attente = cmds.filter(c => c.statut === 'en_attente');

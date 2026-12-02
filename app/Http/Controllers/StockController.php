@@ -7,16 +7,25 @@ use Illuminate\Support\Facades\DB;
 
 class StockController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $stocks = Stock::with(['produit.categorie'])
+        Produit::where('gerer_stock', true)->whereDoesntHave('stock')->get()->each(fn ($produit) => Stock::create(['produit_id' => $produit->id, 'quantite' => 0]));
+        $stocks = Stock::with(['produit.categorie'])->whereHas('produit', fn ($q) => $q->where('gerer_stock', true))
             ->orderByRaw('quantite <= seuil_alerte DESC')
             ->orderBy('quantite')
             ->get();
 
+        $mouvementsQuery = MouvementStock::with(['stock.produit', 'user'])->whereHas('stock.produit', fn ($q) => $q->where('gerer_stock', true));
+        if ($request->filled('debut')) $mouvementsQuery->whereDate('created_at', '>=', $request->debut);
+        if ($request->filled('fin')) $mouvementsQuery->whereDate('created_at', '<=', $request->fin);
+        if (in_array($request->type, ['entree', 'sortie', 'ajustement'], true)) $mouvementsQuery->where('type', $request->type);
+        if ($request->filled('produit_id')) $mouvementsQuery->whereHas('stock', fn ($q) => $q->where('produit_id', $request->produit_id));
+        $mouvements = $mouvementsQuery->latest()->paginate(15, ['*'], 'mouvements_page')->withQueryString();
+        $produitsSuivis = Produit::where('gerer_stock', true)->orderBy('nom')->get(['id', 'nom']);
+
         $alertes = $stocks->filter(fn($s) => $s->isEnAlerte())->count();
 
-        return view('stocks.index', compact('stocks', 'alertes'));
+        return view('stocks.index', compact('stocks', 'alertes', 'mouvements', 'produitsSuivis'));
     }
 
     public function show(Stock $stock)
@@ -42,6 +51,7 @@ class StockController extends Controller
             'quantite'   => 'required|numeric|min:0.001',
             'motif'      => 'nullable|string|max:200',
         ]);
+        abort_unless(Produit::whereKey($request->produit_id)->where('gerer_stock', true)->exists(), 422, 'Ce produit ne gère pas le stock.');
 
         DB::beginTransaction();
         try {
@@ -93,6 +103,7 @@ class StockController extends Controller
             'quantite'   => 'required|numeric|min:0.001',
             'motif'      => 'nullable|string|max:200',
         ]);
+        abort_unless(Produit::whereKey($request->produit_id)->where('gerer_stock', true)->exists(), 422, 'Ce produit ne gère pas le stock.');
 
         DB::beginTransaction();
         try {

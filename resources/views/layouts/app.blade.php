@@ -794,27 +794,27 @@ function playNotifSound(type = 'default') {
 
     const patterns = {
         'commande_prete': [
-            { freq: 1047, start: 0,    dur: 0.15, vol: 0.5, type: 'sine' },
-            { freq: 1319, start: 0.18, dur: 0.15, vol: 0.5, type: 'sine' },
-            { freq: 1568, start: 0.36, dur: 0.25, vol: 0.6, type: 'sine' },
-            { freq: 1568, start: 0.65, dur: 0.25, vol: 0.5, type: 'sine' },
-            { freq: 1319, start: 0.94, dur: 0.15, vol: 0.4, type: 'sine' },
-            { freq: 1047, start: 1.12, dur: 0.30, vol: 0.5, type: 'sine' },
+            { freq: 1047, start: 0,    dur: 0.15, vol: 0.75, type: 'sine' },
+            { freq: 1319, start: 0.18, dur: 0.15, vol: 0.75, type: 'sine' },
+            { freq: 1568, start: 0.36, dur: 0.25, vol: 0.8, type: 'sine' },
+            { freq: 1568, start: 0.65, dur: 0.25, vol: 0.75, type: 'sine' },
+            { freq: 1319, start: 0.94, dur: 0.15, vol: 0.65, type: 'sine' },
+            { freq: 1047, start: 1.12, dur: 0.30, vol: 0.75, type: 'sine' },
         ],
         'cuisine': [
-            { freq: 880, start: 0.00, dur: 0.18, vol: 0.42, type: 'triangle' },
-            { freq: 660, start: 0.25, dur: 0.18, vol: 0.36, type: 'triangle' },
-            { freq: 980, start: 0.50, dur: 0.24, vol: 0.44, type: 'triangle' },
+            { freq: 880, start: 0.00, dur: 0.18, vol: 0.75, type: 'triangle' },
+            { freq: 660, start: 0.25, dur: 0.18, vol: 0.7, type: 'triangle' },
+            { freq: 980, start: 0.50, dur: 0.24, vol: 0.8, type: 'triangle' },
         ],
         'serveur': [
-            { freq: 740, start: 0.00, dur: 0.16, vol: 0.38, type: 'square' },
-            { freq: 830, start: 0.18, dur: 0.16, vol: 0.38, type: 'square' },
-            { freq: 920, start: 0.36, dur: 0.20, vol: 0.42, type: 'square' },
+            { freq: 740, start: 0.00, dur: 0.16, vol: 0.7, type: 'square' },
+            { freq: 830, start: 0.18, dur: 0.16, vol: 0.7, type: 'square' },
+            { freq: 920, start: 0.36, dur: 0.20, vol: 0.78, type: 'square' },
         ],
         'caisse': [
-            { freq: 587, start: 0.00, dur: 0.14, vol: 0.34, type: 'sine' },
-            { freq: 698, start: 0.16, dur: 0.14, vol: 0.34, type: 'sine' },
-            { freq: 784, start: 0.32, dur: 0.20, vol: 0.4, type: 'sine' },
+            { freq: 587, start: 0.00, dur: 0.14, vol: 0.7, type: 'sine' },
+            { freq: 698, start: 0.16, dur: 0.14, vol: 0.7, type: 'sine' },
+            { freq: 784, start: 0.32, dur: 0.20, vol: 0.78, type: 'sine' },
         ],
         'default': [
             { freq: 523, start: 0.00, dur: 0.18, vol: 0.4, type: 'square' },
@@ -850,6 +850,61 @@ function playNotifSound(type = 'default') {
         activeSoundNodes = [];
     }, 10000);
 }
+
+const activeOrderAlerts = new Map();
+let orderAlertInterval = null;
+let orderSpeechTimeout = null;
+
+function announceOrderAlert(alert = activeOrderAlerts.values().next().value) {
+    if (!alert) return;
+
+    playNotifSound(alert.type || 'default');
+    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+        if (orderSpeechTimeout) clearTimeout(orderSpeechTimeout);
+        window.speechSynthesis.cancel();
+        orderSpeechTimeout = setTimeout(() => {
+            const speech = new SpeechSynthesisUtterance(alert.message);
+            speech.lang = 'fr-FR';
+            speech.volume = 1;
+            speech.rate = 0.9;
+            speech.pitch = 1;
+            window.speechSynthesis.speak(speech);
+        }, 3000);
+    }
+}
+
+window.orderAlarm = {
+    sync(alerts) {
+        const previousKeys = new Set(activeOrderAlerts.keys());
+        const previousFirstKey = activeOrderAlerts.keys().next().value;
+        activeOrderAlerts.clear();
+        alerts.forEach(alert => activeOrderAlerts.set(alert.key, alert));
+
+        if (activeOrderAlerts.size && !orderAlertInterval) {
+            announceOrderAlert();
+            orderAlertInterval = setInterval(announceOrderAlert, 10000);
+        } else if (activeOrderAlerts.size) {
+            const incomingAlert = alerts.find(alert => !previousKeys.has(alert.key));
+            const firstAlert = activeOrderAlerts.values().next().value;
+            if (incomingAlert) {
+                announceOrderAlert(incomingAlert);
+            } else if (firstAlert.key !== previousFirstKey) {
+                announceOrderAlert(firstAlert);
+            }
+        } else if (!activeOrderAlerts.size && orderAlertInterval) {
+            clearInterval(orderAlertInterval);
+            orderAlertInterval = null;
+            if (soundTimeout) clearTimeout(soundTimeout);
+            if (orderSpeechTimeout) clearTimeout(orderSpeechTimeout);
+            activeSoundNodes.forEach(node => { try { node.stop(); } catch (e) {} });
+            activeSoundNodes = [];
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        }
+    },
+    resume() {
+        if (activeOrderAlerts.size) announceOrderAlert();
+    },
+};
 
 function toggleNotifPanel() {
     // FIX : fermer le dropdown user si ouvert
@@ -1077,7 +1132,9 @@ function timeAgo(date) {
 
 // FIX : warm-up AudioContext + permission notification au premier clic utilisateur
 document.addEventListener('click', () => {
-    getAudioCtx();
+    const audioCtx = getAudioCtx();
+    if (audioCtx?.state === 'suspended') audioCtx.resume();
+    window.orderAlarm.resume();
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
         Notification.requestPermission();
     }

@@ -2,6 +2,7 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
+use App\StockService;
 use App\Models\{Commande, Paiement, Stock, MouvementStock, Parametre};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +12,7 @@ class CaisseController extends Controller
     public function index()
     {
         $commandes_pretes = Commande::with(['table', 'items.produit', 'client'])
-            ->where('statut', 'prete')
+            ->whereIn('statut', ['prete', 'servie'])
             ->oldest()
             ->get();
 
@@ -80,7 +81,7 @@ class CaisseController extends Controller
     public function commandesPretes()
     {
         $commandes = Commande::with(['table','items'])
-            ->where('statut','prete')
+            ->whereIn('statut', ['prete', 'servie'])
             ->oldest()
             ->get()
             ->map(fn($c) => [
@@ -162,6 +163,23 @@ class CaisseController extends Controller
             ->pluck('produit.nom')
             ->values();
 
+        foreach ($commande->items->where('produit.gerer_stock', true)->where('stock_reserve', false)->groupBy('produit_id') as $produitId => $items) {
+            $stock = Stock::where('produit_id', $produitId)->lockForUpdate()->first();
+            $besoin = $items->sum('quantite') + \App\Models\CommandeItem::where('produit_id', $produitId)
+                ->where('stock_reserve', false)
+                ->where('commande_id', '!=', $commande->id)
+                ->whereHas('commande', fn ($q) => $q->whereNotIn('statut', ['payee', 'annulee']))
+                ->sum('quantite');
+            if (! $stock || (float) $stock->quantite < (float) $besoin) {
+                $nom = $items->first()->produit->nom;
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => $nom.' : stock insuffisant. Disponible : '.($stock?->quantite ?? 0).' '.($stock?->unite ?? 'unité(s)').'.',
+                ], 422);
+            }
+        }
+
         $paiement = Paiement::create([
             'commande_id'    => $commande->id,
             'user_id'        => auth()->id(),
@@ -197,6 +215,7 @@ class CaisseController extends Controller
         foreach ($commande->items as $item) {
             $stock = $item->produit->stock;
             if ($stock && $item->produit->gerer_stock) {
+                if ($item->stock_reserve) continue;
                 $avant = $stock->quantite;
                 $stock->decrement('quantite', $item->quantite);
                 $stock->refresh();
@@ -210,6 +229,7 @@ class CaisseController extends Controller
                     'motif'          => 'Vente — '.$commande->numero,
                     'commande_id'    => $commande->id,
                 ]);
+                $item->update(['stock_reserve' => true]);
             }
         }
 

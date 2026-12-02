@@ -202,9 +202,15 @@
             </div>
             <div class="cd-actions-body">
 
-                @if($commande->statut === 'servie')
+                @if($commande->statut === 'servie' && $peutGererCuisine)
                 <button class="cd-btn-action cd-btn-success" onclick="changerStatut('payee')">
                     <i class="bi bi-check-circle"></i>Marquer payée
+                </button>
+                @endif
+
+                @if($commande->statut === 'prete' && $peutGererCommande)
+                <button class="cd-btn-action cd-btn-success" onclick="changerStatut('servie')">
+                    <i class="bi bi-check-circle"></i>Marquer servie
                 </button>
                 @endif
 

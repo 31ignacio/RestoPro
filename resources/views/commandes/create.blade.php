@@ -164,10 +164,11 @@
             <div class="row g-2">
                 @foreach($produits as $catNom => $prods)
                     @foreach($prods as $p)
+                    @php $stockMax = $p->gerer_stock ? (float) ($p->stock?->quantite ?? 0) : 999999; @endphp
                     <div class="col-6 col-md-4 col-xl-3 prod-item"
                         data-cat="{{ Str::slug($catNom) }}"
-                        data-search="{{ strtolower($p->nom) }}">
-                        <div class="prod-card"
+                        data-search="{{ strtolower($p->nom) }}" data-produit-id="{{ $p->id }}" data-stock-max="{{ $stockMax }}">
+                        <div class="prod-card {{ $p->gerer_stock && $stockMax < 0.5 ? 'opacity-50' : '' }}"
                             onclick="ajouterAuPanier({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ \App\Montant::entierSuperieur($p->prix) }})">
                             <div class="prod-card-img">
                                 <img src="{{ $p->photo_url }}" alt="{{ $p->nom }}" loading="lazy">
@@ -178,6 +179,7 @@
                             <div class="prod-card-body">
                                 <div class="prod-nom">{{ $p->nom }}</div>
                                 <div class="prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
+                                @if($p->gerer_stock)<small class="text-muted">Stock : {{ $stockMax }}</small>@endif
                             </div>
                         </div>
                     </div>
@@ -681,23 +683,30 @@ function filterProduits(q) {
 
 // ── PANIER : AJOUTER ──────────────────────────────────
 function ajouterAuPanier(id, nom, prix) {
+    const card = document.querySelector(`.prod-item[data-produit-id="${id}"]`);
+    const max = parseFloat(card?.dataset.stockMax ?? 999999);
+    if (max < 0.5 || (panier[id]?.quantite ?? 0) + 1 > max) {
+        toastr.warning(max < 0.5 ? 'Produit épuisé.' : `Stock disponible : ${max}.`);
+        return;
+    }
     if (panier[id]) {
         panier[id].quantite++;
     } else {
-        panier[id] = { id, nom, prix: parseFloat(prix), quantite: 1, notes: '' };
+        panier[id] = { id, nom, prix: parseFloat(prix), quantite: 1, notes: '', max };
     }
     renderPanier();
 
-    const card = event.currentTarget;
-    card.style.transform = 'scale(0.95)';
-    setTimeout(() => { card.style.transform = ''; }, 150);
+    const cardBody = card?.querySelector('.prod-card');
+    if (cardBody) { cardBody.style.transform = 'scale(0.95)'; setTimeout(() => { cardBody.style.transform = ''; }, 150); }
 }
 
 // ── PANIER : CHANGER QUANTITÉ ─────────────────────────
 function changerQuantite(id, delta) {
     id = String(id);
     if (!panier[id]) return;
-    panier[id].quantite = Math.round((panier[id].quantite + delta) * 2) / 2;
+    const nouvelle = Math.round((panier[id].quantite + delta) * 2) / 2;
+    if (nouvelle > panier[id].max) { toastr.warning(`Stock disponible : ${panier[id].max}.`); return; }
+    panier[id].quantite = nouvelle;
     if (panier[id].quantite <= 0) {
         delete panier[id];
     }

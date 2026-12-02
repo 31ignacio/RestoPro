@@ -744,6 +744,18 @@
         // CAISSE — COMMANDES PRÊTES EN TEMPS RÉEL (AJAX polling)
         // ══════════════════════════════════════════════════════
         let currentPretesIds = new Set(@json($commandes_pretes->pluck('id')));
+        let acknowledgedPretesIds = new Set();
+        let pendingPretesAlerts = new Map(Object.entries(@json($commandes_pretes->mapWithKeys(fn ($cmd) => [$cmd->id => $cmd->numero])))
+            .map(([id, numero]) => [Number(id), numero]));
+
+        function syncPreteAlerts() {
+            window.orderAlarm.sync([...pendingPretesAlerts].map(([id, numero]) => ({
+                key: `caisse-${id}`,
+                type: 'caisse',
+                message: `Nouvelle commande prête. Caisse, veuillez prendre la commande ${numero}`,
+            })));
+        }
+        syncPreteAlerts();
 
         setInterval(actualiserCommandesPretes, 5000);
         setInterval(rafraichirTempsEcoule, 15000);
@@ -779,19 +791,6 @@
             });
         }
 
-        function jouerNotificationSonore() {
-            try {
-                const ctx  = new (window.AudioContext || window.webkitAudioContext)();
-                const osc  = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.connect(gain); gain.connect(ctx.destination);
-                osc.frequency.value = 880;
-                gain.gain.setValueAtTime(0.15, ctx.currentTime);
-                osc.start();
-                osc.stop(ctx.currentTime + 0.15);
-            } catch (e) {}
-        }
-
         function renderCommandesPretes(cmds) {
             const newIds = new Set(cmds.map(c => c.id));
 
@@ -800,7 +799,20 @@
             if (inchangee) return;
 
             const nouvelles = [...newIds].filter(id => !currentPretesIds.has(id));
+            currentPretesIds.forEach(id => {
+                if (!newIds.has(id)) {
+                    pendingPretesAlerts.delete(id);
+                    acknowledgedPretesIds.delete(id);
+                }
+            });
+            nouvelles.forEach(id => {
+                const commande = cmds.find(cmd => cmd.id === id);
+                if (commande && !acknowledgedPretesIds.has(id)) {
+                    pendingPretesAlerts.set(id, commande.numero);
+                }
+            });
             currentPretesIds = newIds;
+            syncPreteAlerts();
 
             document.getElementById('count-pretes').textContent = cmds.length;
 
@@ -850,13 +862,16 @@
                 document.getElementById(`prete-${selectedCmd.id}`)?.classList.add('active');
             }
 
-            if (nouvelles.length > 0) jouerNotificationSonore();
         }
 
         // ══════════════════════════════════════════════════════
         // SÉLECTIONNER UNE COMMANDE
         // ══════════════════════════════════════════════════════
         function selectionnerCommande(id) {
+            acknowledgedPretesIds.add(id);
+            pendingPretesAlerts.delete(id);
+            syncPreteAlerts();
+
             document.querySelectorAll('.commande-prete-item')
                 .forEach(el => el.classList.remove('active'));
             document.getElementById(`prete-${id}`)?.classList.add('active');

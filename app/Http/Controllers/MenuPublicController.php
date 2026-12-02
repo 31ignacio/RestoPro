@@ -2,7 +2,8 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
-use App\Models\{TableRestaurant, Categorie, Produit, Commande, CommandeItem, Parametre, Client};
+use App\StockService;
+use App\Models\{TableRestaurant, Categorie, Produit, Commande, CommandeItem, Parametre};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -28,14 +29,7 @@ class MenuPublicController extends Controller
             return redirect()->route('menu.suivi_table', $uuid);
         }
 
-        $categories = Categorie::with(['produits' => function ($q) {
-            $q->where('disponible', true)->orderBy('ordre');
-        }])
-        ->where('actif', true)
-        ->orderBy('ordre')
-        ->get()
-        ->filter(fn($c) => $c->produits->isNotEmpty())
-        ->values();
+        $categories = $this->categoriesMenu();
 
         $restaurant = $this->getRestaurantInfo();
         $commandeActive = null;
@@ -59,14 +53,7 @@ class MenuPublicController extends Controller
         }
 
         // ✅ Charger tous les produits pour la modification
-        $categories = Categorie::with(['produits' => function ($q) {
-            $q->where('disponible', true)->orderBy('ordre');
-        }])
-        ->where('actif', true)
-        ->orderBy('ordre')
-        ->get()
-        ->filter(fn($c) => $c->produits->isNotEmpty())
-        ->values();
+        $categories = $this->categoriesMenu();
 
         $restaurant = $this->getRestaurantInfo();
 
@@ -79,8 +66,6 @@ class MenuPublicController extends Controller
     {
         $request->validate([
             'table_uuid'         => 'required|exists:tables_restaurant,uuid',
-            'client_nom'         => 'required|string|max:100',
-            'client_tel'         => 'nullable|string|max:20',
             'items'              => 'required|array|min:1',
             'items.*.produit_id' => 'required|distinct|exists:produits,id',
             'items.*.quantite'   => 'required|numeric|min:0.5|max:99',
@@ -92,18 +77,6 @@ class MenuPublicController extends Controller
 
         DB::beginTransaction();
         try {
-            // Client
-            $client = null;
-            if ($request->client_tel) {
-                $client = Client::firstOrCreate(
-                    ['telephone' => $request->client_tel],
-                    ['nom' => $request->client_nom]
-                );
-                $client->update(['nom' => $request->client_nom]);
-            } else {
-                $client = Client::create(['nom' => $request->client_nom]);
-            }
-
             $serveur = \App\Models\User::whereHas('role', fn($q) =>
                 $q->whereIn('nom', ['admin', 'serveur'])
             )->first();
@@ -117,7 +90,7 @@ class MenuPublicController extends Controller
             $commande = Commande::create([
                 'numero'    => Commande::genererNumero(),
                 'table_id'  => $table->id,
-                'client_id' => $client->id,
+                'client_id' => null,
                 'user_id'   => $serveur->id,
                 'type'      => 'sur_place',
                 'statut'    => 'en_attente',
@@ -131,6 +104,13 @@ class MenuPublicController extends Controller
                     ->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))
                     ->firstOrFail();
+                if ($produit->gerer_stock) {
+                    $stockRestant = app(StockService::class)->reserver($produit, (float) $item['quantite'], $commande->id, $serveur->id, 'Réservation commande '.$commande->numero);
+                    if ($stockRestant === null) {
+                        DB::rollBack();
+                        return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant. Disponible : '.($produit->stock?->quantite ?? 0).'.'], 422);
+                    }
+                }
                 $prixUnitaire = Montant::entierSuperieur($produit->prix);
                 $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
                 $sousTotal += $ligne;
@@ -142,6 +122,7 @@ class MenuPublicController extends Controller
                     'prix_unitaire' => $prixUnitaire,
                     'sous_total'    => $ligne,
                     'notes'         => $item['notes'] ?? null,
+                    'stock_reserve' => $produit->gerer_stock,
                 ]);
             }
 
@@ -155,7 +136,7 @@ class MenuPublicController extends Controller
 
             \App\Models\Notification::notifier(
                 '🛎 Commande client — Table ' . $table->numero,
-                $commande->numero . ' · ' . $request->client_nom . ' · ' . count($request->items) . ' article(s)',
+                $commande->numero . ' · Table ' . $table->numero . ' · ' . count($request->items) . ' article(s)',
                 ['cuisinier', 'serveur', 'admin'],
                 'cuisine',
                 '/cuisine'
@@ -284,6 +265,16 @@ class MenuPublicController extends Controller
             abort(403, 'Autorisation de modification invalide.');
         }
 
+        if ($data['mode'] === 'modifier' && ! in_array($commande->statut, ['en_attente', 'en_cuisson'], true)) {
+            return response()->json(['success' => false, 'bloquee' => true, 'message' => 'Cette commande ne peut plus être modifiée.'], 409);
+        }
+        if ($data['mode'] === 'ajouter' && $commande->statut !== 'prete') {
+            return response()->json(['success' => false, 'bloquee' => true, 'message' => 'L’ajout est disponible une fois la commande prête.'], 409);
+        }
+
+        DB::beginTransaction();
+        try {
+
         if ($data['mode'] === 'modifier') {
             // ── ÉDITION : uniquement tant que la commande est modifiable ──
             if (!in_array($commande->statut, ['en_attente', 'en_cuisson'], true)) {
@@ -304,7 +295,10 @@ class MenuPublicController extends Controller
             // Suppression des lignes retirées par l'utilisateur
             foreach ($lignesEditables as $ligne) {
                 if (!$payload->has($ligne->produit_id)) {
+                    app(StockService::class)->liberer($ligne, $commande->user_id, 'Article retiré de la commande '.$commande->numero);
                     $ligne->delete();
+                } else {
+                    app(StockService::class)->liberer($ligne, $commande->user_id, 'Ajustement panier commande '.$commande->numero);
                 }
             }
 
@@ -317,6 +311,10 @@ class MenuPublicController extends Controller
 
                 $produit = Produit::whereKey($produitId)->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
+                if ($produit->gerer_stock && app(StockService::class)->reserver($produit, (float) $item['quantite'], $commande->id, $commande->user_id, 'Réservation commande '.$commande->numero) === null) {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant.'], 422);
+                }
                 $prixUnitaire = Montant::entierSuperieur($produit->prix);
 
                 if ($ligne) {
@@ -325,6 +323,7 @@ class MenuPublicController extends Controller
                         'prix_unitaire' => $prixUnitaire,
                         'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                         'notes'         => $item['notes'] ?? null,
+                        'stock_reserve' => $produit->gerer_stock,
                     ]);
                 } else {
                     $commande->items()->create([
@@ -334,6 +333,7 @@ class MenuPublicController extends Controller
                         'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                         'notes'         => $item['notes'] ?? null,
                         'statut'        => $statutCourant,
+                        'stock_reserve' => $produit->gerer_stock,
                     ]);
                 }
             }
@@ -352,6 +352,10 @@ class MenuPublicController extends Controller
             foreach ($data['items'] as $item) {
                 $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
                     ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
+                if ($produit->gerer_stock && app(StockService::class)->reserver($produit, (float) $item['quantite'], $commande->id, $commande->user_id, 'Réservation commande '.$commande->numero) === null) {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant.'], 422);
+                }
                 $prixUnitaire = Montant::entierSuperieur($produit->prix);
                 $commande->items()->create([
                     'produit_id'    => $produit->id,
@@ -360,6 +364,7 @@ class MenuPublicController extends Controller
                     'sous_total'    => Montant::entierSuperieur($prixUnitaire * $item['quantite']),
                     'notes'         => $item['notes'] ?? null,
                     'statut'        => 'en_attente',
+                    'stock_reserve' => $produit->gerer_stock,
                 ]);
             }
 
@@ -375,6 +380,12 @@ class MenuPublicController extends Controller
         $commande->update([
             'total' => Montant::entierSuperieur($commande->items->sum('sous_total')),
         ]);
+        DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            report($e);
+            return response()->json(['success' => false, 'message' => 'Impossible de mettre à jour la commande. Réessayez.'], 500);
+        }
 
         return response()->json([
             'success' => true,
@@ -437,5 +448,25 @@ class MenuPublicController extends Controller
             'tel'     => Parametre::get('restaurant_tel', ''),
             'monnaie' => Parametre::get('monnaie_symbole', 'F'),
         ];
+    }
+
+    private function categoriesMenu()
+    {
+        return Categorie::with([
+            'produits.stock',
+            'produits' => function ($query) {
+                $query->where('disponible', true)
+                    ->where(function ($query) {
+                        $query->where('gerer_stock', false)
+                            ->orWhereHas('stock', fn ($stock) => $stock->where('quantite', '>=', 0.5));
+                    })
+                    ->orderBy('ordre');
+            },
+        ])
+            ->where('actif', true)
+            ->orderBy('ordre')
+            ->get()
+            ->filter(fn ($categorie) => $categorie->produits->isNotEmpty())
+            ->values();
     }
 }

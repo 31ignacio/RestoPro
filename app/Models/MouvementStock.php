@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class MouvementStock extends Model
 {
+    protected $table = 'mouvements_stock';
 
     protected $fillable = ['stock_id','user_id','type','quantite','quantite_avant','quantite_apres','motif','commande_id'];
     protected $casts    = ['quantite' => 'decimal:3'];

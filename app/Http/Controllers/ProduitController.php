@@ -2,8 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\{Produit, Categorie};
+use App\Models\{Produit, Categorie, Stock, MouvementStock};
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 
 class ProduitController extends Controller
@@ -78,6 +79,7 @@ public function store(Request $request)
         'prix'         => 'required|numeric|min:0',
         'disponible'   => 'boolean',
         'gerer_stock'  => 'boolean',
+        'quantite'     => 'required_if:gerer_stock,1|nullable|numeric|min:0',
         'ordre'        => 'nullable|integer',
         'photo'        => 'nullable|image|max:2048',
     ]);
@@ -86,7 +88,18 @@ public function store(Request $request)
         $data['photo'] = $this->storePhoto($request->file('photo'));
     }
 
-    $produit = Produit::create($data);
+    $quantite = $data['quantite'] ?? 0;
+    unset($data['quantite']);
+    $produit = DB::transaction(function () use ($data, $quantite) {
+        $produit = Produit::create($data);
+        if ($produit->gerer_stock) {
+            $stock = Stock::create(['produit_id' => $produit->id, 'quantite' => $quantite]);
+            if ((float) $quantite > 0) {
+                MouvementStock::create(['stock_id' => $stock->id, 'user_id' => auth()->id(), 'type' => 'entree', 'quantite' => $quantite, 'quantite_avant' => 0, 'quantite_apres' => $quantite, 'motif' => 'Stock initial']);
+            }
+        }
+        return $produit;
+    });
 
     return response()->json([
         'success' => true,
@@ -104,6 +117,7 @@ public function update(Request $request, Produit $produit)
         'prix'         => 'required|numeric|min:0',
         'disponible'   => 'boolean',
         'gerer_stock'  => 'boolean',
+        'quantite'     => 'required_if:gerer_stock,1|nullable|numeric|min:0',
         'ordre'        => 'nullable|integer',
         'photo'        => 'nullable|image|max:2048',
     ]);
@@ -112,7 +126,25 @@ public function update(Request $request, Produit $produit)
         $data['photo'] = $this->storePhoto($request->file('photo'), $produit->photo);
     }
 
-    $produit->update($data);
+    $quantite = $data['quantite'] ?? null;
+    unset($data['quantite']);
+    DB::transaction(function () use ($data, $produit, $quantite) {
+        $produit->update($data);
+        if ($produit->gerer_stock) {
+            $stock = Stock::firstOrCreate(['produit_id' => $produit->id], ['quantite' => 0]);
+            if ($quantite !== null && (float) $quantite !== (float) $stock->quantite) {
+                $avant = (float) $stock->quantite;
+                $apres = (float) $quantite;
+                $stock->update(['quantite' => $apres]);
+                MouvementStock::create([
+                    'stock_id' => $stock->id, 'user_id' => auth()->id(),
+                    'type' => $apres > $avant ? 'entree' : 'sortie',
+                    'quantite' => abs($apres - $avant), 'quantite_avant' => $avant,
+                    'quantite_apres' => $apres, 'motif' => 'Ajustement depuis la fiche produit',
+                ]);
+            }
+        }
+    });
 
     return response()->json([
         'success' => true,

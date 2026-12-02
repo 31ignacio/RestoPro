@@ -1029,6 +1029,23 @@
             annulee:    ['Annulée',    'badge-annulee'],
         };
 
+        const canServeOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+        const pendingServerAlerts = new Map(Object.entries(@json($commandes->getCollection()
+            ->where('statut', 'prete')
+            ->mapWithKeys(fn ($cmd) => [$cmd->id => $cmd->numero])))
+            .map(([id, numero]) => [Number(id), numero]));
+
+        function syncServerAlerts() {
+            window.orderAlarm.sync(canServeOrders
+                ? [...pendingServerAlerts].map(([id, numero]) => ({
+                    key: `serveur-${id}`,
+                    type: 'serveur',
+                    message: `Commande prête. Serveur, veuillez prendre la commande ${numero}`,
+                }))
+                : []);
+        }
+        syncServerAlerts();
+
         function heureRelativeCmd(dateStr) {
             const diffMin = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
             if (diffMin < 1)  return "à l'instant";
@@ -1111,6 +1128,13 @@
                 if (!r.ok) return;
                 const cmds = await r.json();
                 if (!Array.isArray(cmds)) return;
+
+                if (canServeOrders) {
+                    pendingServerAlerts.clear();
+                    cmds.filter(cmd => cmd.statut === 'prete')
+                        .forEach(cmd => pendingServerAlerts.set(cmd.id, cmd.numero));
+                    syncServerAlerts();
+                }
 
                 const tbody = document.getElementById('cmds-tbody');
                 const kpiCounts = { en_attente: 0, en_cuisson: 0, prete: 0, payee: 0 };

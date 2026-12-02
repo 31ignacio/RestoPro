@@ -344,6 +344,15 @@
                             </div>
                         </div>
 
+                        <div class="col-md-6 d-none" id="prod_stock_fields">
+                            <label class="form-label fw-500">Quantité en stock <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <input type="number" id="prod_quantite" class="form-control" min="0" step="0.001" value="0">
+                                <span class="input-group-text">unités</span>
+                            </div>
+                            <small class="text-muted">La quantité initiale est enregistrée comme une entrée de stock.</small>
+                        </div>
+
                         <div class="col-12">
                             <label class="form-label fw-500">Description</label>
                             <textarea id="prod_description" class="form-control textarea-auto" rows="2"
@@ -601,6 +610,9 @@
 <script>
 const produitModal       = new bootstrap.Modal('#produitModal');
 const produitDetailModal = new bootstrap.Modal('#produitDetailModal');
+document.getElementById('prod_gerer_stock').addEventListener('change', function () {
+    document.getElementById('prod_stock_fields').classList.toggle('d-none', !this.checked);
+});
 
 let currentView = localStorage.getItem('produits_view') ?? 'list';
 
@@ -677,6 +689,8 @@ function resetProduitForm() {
     document.getElementById('prod_ordre').value          = '0';
     document.getElementById('prod_disponible').checked   = true;
     document.getElementById('prod_gerer_stock').checked  = false;
+    document.getElementById('prod_quantite').value       = '0';
+    document.getElementById('prod_stock_fields').classList.add('d-none');
     document.getElementById('prod_photo').value          = '';
     document.getElementById('prod_photo_preview').style.display = 'none';
     document.getElementById('photo-placeholder').style.display  = '';
@@ -700,6 +714,8 @@ function openProduitModal(id = null) {
             document.getElementById('prod_ordre').value         = d.ordre;
             document.getElementById('prod_disponible').checked  = !!d.disponible;
             document.getElementById('prod_gerer_stock').checked = !!d.gerer_stock;
+            document.getElementById('prod_quantite').value = d.stock?.quantite ?? 0;
+            document.getElementById('prod_stock_fields').classList.toggle('d-none', !d.gerer_stock);
             $('#prod_categorie').val(d.categorie_id).trigger('change');
 
             const textarea = document.getElementById('prod_description');
@@ -734,6 +750,7 @@ function saveProduit() {
     formData.append('ordre',        document.getElementById('prod_ordre').value);
     formData.append('disponible',   document.getElementById('prod_disponible').checked  ? 1 : 0);
     formData.append('gerer_stock',  document.getElementById('prod_gerer_stock').checked ? 1 : 0);
+    formData.append('quantite', document.getElementById('prod_quantite').value);
 
     const photo = document.getElementById('prod_photo').files[0];
     if (photo) formData.append('photo', photo);

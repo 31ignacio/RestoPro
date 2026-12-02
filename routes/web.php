@@ -98,6 +98,7 @@ Route::middleware(['auth', 'actif'])->group(function () {
 
     // ── ADMIN + SERVEUR + CAISSIER ─────────────────
     Route::middleware('role:admin,serveur,caissier')->group(function () {
+        Route::get('commandes/poll', [App\Http\Controllers\CommandeController::class, 'poll'])->name('commandes.poll');
         Route::get('commandes', [App\Http\Controllers\CommandeController::class, 'index'])->name('commandes.index');
         Route::get('commandes/{commande}', [App\Http\Controllers\CommandeController::class, 'show'])->whereNumber('commande')->name('commandes.show');
         Route::patch('tables/{table}/statut', [App\Http\Controllers\TableController::class, 'changerStatut'])->name('tables.statut');
