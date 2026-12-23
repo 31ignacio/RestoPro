@@ -70,7 +70,7 @@
                     <div class="col-12">
                         <label class="prm-label">Nom du restaurant <span class="text-danger">*</span></label>
                         <input type="text" name="restaurant_nom" class="form-control"
-                            value="{{ $params->get('restaurant_nom', 'RestoPro') }}"
+                            value="{{ $params->get('restaurant_nom', 'OASIS LOUNGE BAR') }}"
                             placeholder="Mon Restaurant" required>
                     </div>
                     <div class="col-12">

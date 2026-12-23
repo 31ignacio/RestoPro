@@ -6,14 +6,14 @@
 @section('content')
 
 @php
-    $peutGererCommande = auth()->user() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+    $peutGererCommande = auth()->user() && auth()->user()->hasPermission('orders.manage');
     $peutAnnuler = $peutGererCommande && $commande->statut === 'en_attente' && !$commande->deja_envoyee_cuisine;
     $peutAjouter = $peutGererCommande && in_array($commande->statut, ['en_attente', 'prete'], true);
     $peutModifierLigne = fn($item) => $peutGererCommande && $item->statut === 'en_attente';
     $itemsParVague = $commande->items->groupBy('vague')->sortKeys();
     $plusieursVagues = $itemsParVague->count() > 1;
     $fmtQty = fn($q) => rtrim(rtrim(number_format((float) $q, 2, ',', ' '), '0'), ',');
-    $peutGererCuisine = auth()->user() && (auth()->user()->hasRole('cuisinier') || auth()->user()->hasRole('admin'));
+    $peutGererCuisine = auth()->user() && auth()->user()->hasPermission('kitchen.manage');
     $labels = [
         'en_attente'=>'En attente','en_cuisson'=>'En cuisson',
         'prete'=>'Prête','servie'=>'Servie',
@@ -61,6 +61,14 @@
                 </div>
             </div>
         </div>
+
+        @if($commande->hotelStayOrder?->stay)
+        <div class="cd-card border border-primary-subtle bg-primary-subtle py-3 px-4">
+            <div class="fw-bold text-primary"><i class="bi bi-house-door-fill me-1"></i>Facturation sur chambre</div>
+            <div>Chambre {{ $commande->hotelStayOrder->stay->room->numero }} · {{ $commande->hotelStayOrder->stay->customer->nom }} · séjour {{ $commande->hotelStayOrder->stay->reference }}</div>
+            <small>Cette commande sera ajoutée à la facture du séjour.</small>
+        </div>
+        @endif
 
         {{-- Motif d'annulation --}}
         @if($commande->statut === 'annulee' && $commande->motif_annulation)
@@ -115,12 +123,16 @@
                             @foreach($items as $item)
                             @php $editable = $peutModifierLigne($item); @endphp
                             <tr id="item-row-{{ $item->id }}" class="{{ !$editable && $item->statut === 'prete' ? 'cd-row-muted' : '' }}"
+                                data-pack-instance="{{ $item->pack_instance ?? '' }}"
                                 data-produit="{{ $item->produit->nom }}"
                                 data-qte="{{ $fmtQty($item->quantite) }}"
                                 data-pu="{{ number_format(\App\Montant::entierSuperieur($item->prix_unitaire), 0, ',', ' ') }} F"
                                 data-st="{{ number_format(\App\Montant::entierSuperieur($item->sous_total), 0, ',', ' ') }} F"
                                 data-notes="{{ $item->notes ?? '—' }}">
                                 <td class="ps-4 fw-500">
+                                    @if($item->pack_nom)
+                                        <span class="badge text-bg-warning me-1">Pack : {{ $item->pack_nom }}</span>
+                                    @endif
                                     {{ $item->produit->nom }}
                                     @if($item->statut === 'prete' && $plusieursVagues)
                                         <i class="bi bi-check2-circle text-success ms-1" title="Déjà préparé"></i>
@@ -132,7 +144,7 @@
                                 <td class="cd-cell-notes">{{ $item->notes ?? '—' }}</td>
                                 <td>
                                     @if($editable)
-                                    <button class="cd-btn-remove" onclick="retirerItem({{ $commande->id }}, {{ $item->id }})">
+                                    <button class="cd-btn-remove" title="{{ $item->pack_instance ? 'Retirer le pack entier' : 'Retirer cet article' }}" onclick="retirerItem({{ $commande->id }}, {{ $item->id }})">
                                         <i class="bi bi-x"></i>
                                     </button>
                                     @endif
@@ -283,9 +295,10 @@
                             ->where('disponible',true)->orderBy('ordre')->get();
                     @endphp
                     @foreach($tousProds as $p)
-                    <div class="col-6 col-md-4 add-prod-item" data-search="{{ strtolower($p->nom) }}">
+                    <div class="col-6 col-md-4 add-prod-item" data-search="{{ strtolower($p->nom.' '.($p->description ?? '')) }}">
                         <div class="cd-prod-card" onclick="ajouterItemExistant({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ $p->prix }})">
                             <div class="cd-prod-nom">{{ $p->nom }}</div>
+                            @if($p->description)<details class="cd-prod-desc" onclick="event.stopPropagation()"><summary><i class="bi bi-chevron-down"></i> Description</summary><div>{{ $p->description }}</div></details>@endif
                             <div class="cd-prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                         </div>
                     </div>
@@ -519,6 +532,9 @@
 }
 .cd-prod-card:hover { transform: translateY(-2px); border-color: var(--gold); box-shadow: 0 6px 16px rgba(201,169,110,.18); }
 .cd-prod-nom { font-size: 13px; font-weight: 600; color: var(--ink); }
+.cd-prod-desc { margin-top:4px;color:var(--muted);font-size:11px;line-height:1.4;overflow-wrap:anywhere;text-align:left; }
+.cd-prod-desc summary{display:flex;align-items:center;gap:4px;list-style:none;color:#9a593a;font-weight:700;cursor:pointer}.cd-prod-desc summary::-webkit-details-marker{display:none}
+.cd-prod-desc summary i{font-size:10px;transition:transform .16s}.cd-prod-desc[open] summary i{transform:rotate(180deg)}.cd-prod-desc div{white-space:pre-line;margin-top:5px}
 .cd-prod-prix { color: var(--gold); font-size: 12px; font-weight: 700; margin-top: 3px; }
 
 .cd-add-panier {
@@ -706,8 +722,11 @@ function confirmerAjout() {
 }
 
 function retirerItem(cmdId, itemId) {
+    const itemRow = document.getElementById(`item-row-${itemId}`);
+    const isPack = !!itemRow?.dataset.packInstance;
     Swal.fire({
-        title: 'Retirer cet article ?',
+        title: isPack ? 'Retirer tout le pack ?' : 'Retirer cet article ?',
+        text: isPack ? 'Tous les produits de ce pack seront retirés de la commande.' : '',
         icon: 'warning', showCancelButton: true,
         confirmButtonColor: '#dc3545',
         cancelButtonText: 'Non',
@@ -720,7 +739,11 @@ function retirerItem(cmdId, itemId) {
         }).then(r => r.json()).then(d => {
             if (d.success) {
                 toastr.success(d.message);
-                document.getElementById(`item-row-${itemId}`)?.remove();
+                if (isPack) {
+                    setTimeout(() => location.reload(), 500);
+                } else {
+                    itemRow?.remove();
+                }
             } else {
                 toastr.error(d.message);
                 if (d.bloquee) setTimeout(() => location.reload(), 800);

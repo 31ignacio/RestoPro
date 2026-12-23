@@ -2,6 +2,7 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
+use App\BusinessDay;
 use App\StockService;
 use App\Models\{Commande, Paiement, Stock, MouvementStock, Parametre};
 use Illuminate\Http\Request;
@@ -11,38 +12,43 @@ class CaisseController extends Controller
 {
     public function index()
     {
-        $commandes_pretes = Commande::with(['table', 'items.produit', 'client'])
+        $commandes_pretes = Commande::with(['table', 'items.produit', 'client', 'serveur'])
+            ->whereDoesntHave('hotelStayOrder')
             ->whereIn('statut', ['prete', 'servie'])
             ->oldest()
             ->get();
 
+        $businessDate = BusinessDay::today()->toDateString();
         $stats_jour = [
-            'ca'        => Paiement::whereDate('created_at', today())->sum('montant_du'),
-            'nb_encais' => Paiement::whereDate('created_at', today())->count(),
-            'especes'   => Paiement::whereDate('created_at', today())->where('mode','especes')->sum('montant_du'),
-            'mobile'    => Paiement::whereDate('created_at', today())->where('mode','mobile_money')->sum('montant_du'),
-            'carte'     => Paiement::whereDate('created_at', today())->where('mode','carte')->sum('montant_du'),
+            'ca'        => BusinessDay::constrain(Paiement::query(), 'created_at', $businessDate)->sum('montant_du'),
+            'nb_encais' => BusinessDay::constrain(Paiement::query(), 'created_at', $businessDate)->count(),
+            'especes'   => BusinessDay::constrain(Paiement::where('mode', 'especes'), 'created_at', $businessDate)->sum('montant_du'),
+            'mobile'    => BusinessDay::constrain(Paiement::where('mode', 'mobile_money'), 'created_at', $businessDate)->sum('montant_du'),
+            'carte'     => BusinessDay::constrain(Paiement::where('mode', 'carte'), 'created_at', $businessDate)->sum('montant_du'),
         ];
 
         $monnaie = Parametre::get('monnaie_symbole', 'F');
 
-        return view('caisse.index', compact('commandes_pretes', 'stats_jour', 'monnaie'));
+        return view('caisse.index', compact('commandes_pretes', 'stats_jour', 'monnaie', 'businessDate'));
     }
 
     public function historique(Request $request)
     {
-        $debut = $request->get('debut', today()->format('Y-m-d'));
-        $fin   = $request->get('fin',   today()->format('Y-m-d'));
+        $dates = $request->validate([
+            'debut' => 'nullable|date_format:Y-m-d',
+            'fin' => 'nullable|date_format:Y-m-d',
+        ]);
+        $businessDate = BusinessDay::today()->toDateString();
+        $debut = $dates['debut'] ?? $businessDate;
+        $fin = $dates['fin'] ?? $businessDate;
 
         $query = Paiement::with([
             'commande.table',
             'commande.items.produit',
             'commande.client',
             'caissier'
-        ])
-        ->whereDate('created_at', '>=', $debut)
-        ->whereDate('created_at', '<=', $fin)
-        ->latest();
+        ])->latest();
+        BusinessDay::constrain($query, 'created_at', $debut, $fin);
 
         if ($request->filled('mode')) {
             $query->where('mode', $request->mode);
@@ -63,7 +69,7 @@ class CaisseController extends Controller
         $paiements  = $query->paginate(20)->withQueryString();
         $monnaie    = Parametre::get('monnaie_symbole', 'F');
         $restaurant = [
-            'nom'     => Parametre::get('restaurant_nom', 'RestoPro'),
+            'nom'     => Parametre::get('restaurant_nom', 'OASIS LOUNGE BAR'),
             'adresse' => Parametre::get('restaurant_adresse', ''),
             'tel'     => Parametre::get('restaurant_tel', ''),
             'message' => Parametre::get('ticket_message', 'Merci de votre visite !'),
@@ -74,13 +80,14 @@ class CaisseController extends Controller
 
     public function detailPaiement(Paiement $paiement)
     {
-        $paiement->load(['commande.table', 'commande.items.produit', 'commande.client', 'caissier']);
+        $paiement->load(['commande.table', 'commande.serveur', 'commande.items.produit', 'commande.client', 'caissier']);
         return response()->json($paiement);
     }
 
     public function commandesPretes()
     {
-        $commandes = Commande::with(['table','items'])
+        $commandes = Commande::with(['table', 'items', 'serveur', 'client'])
+            ->whereDoesntHave('hotelStayOrder')
             ->whereIn('statut', ['prete', 'servie'])
             ->oldest()
             ->get()
@@ -88,6 +95,10 @@ class CaisseController extends Controller
                 'id'       => $c->id,
                 'numero'   => $c->numero,
                 'table'    => $c->table?->numero,
+                'type'     => $c->type,
+                'client'   => $c->client?->nom,
+                'serveur_id' => $c->user_id,
+                'serveur'  => $c->serveur?->name,
                 'total'    => $c->items->sum(fn ($item) => Montant::entierSuperieur($item->sous_total))
                     + Montant::entierSuperieur($c->frais_livraison ?? 0),
                 'nb_items' => $c->items->count(),
@@ -106,6 +117,10 @@ class CaisseController extends Controller
         'reference'    => 'nullable|string|max:100',
     ]);
 
+    if ($commande->hotelStayOrder()->exists()) {
+        return response()->json(['success' => false, 'message' => 'Cette commande est imputée au séjour '.$commande->hotelStayOrder->stay->reference.' et ne peut pas être encaissée séparément.'], 422);
+    }
+
     if (in_array($commande->statut, ['payee', 'annulee'], true)) {
         return response()->json([
             'success' => false,
@@ -120,6 +135,11 @@ class CaisseController extends Controller
         // Verrouille la ligne le temps de la transaction pour éviter
         // un double encaissement (double-clic, double requête concurrente)
         $commande = Commande::where('id', $commande->id)->lockForUpdate()->firstOrFail();
+
+        if ($commande->hotelStayOrder()->exists()) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => 'Cette commande est imputée au compte d’un séjour et ne peut pas être encaissée séparément.'], 422);
+        }
 
         if (in_array($commande->statut, ['payee', 'annulee'], true)) {
             DB::rollBack();
@@ -233,7 +253,7 @@ class CaisseController extends Controller
             }
         }
 
-        $commande->load(['items.produit', 'table', 'client', 'livreur']);
+        $commande->load(['items.produit', 'table', 'serveur', 'client', 'livreur']);
 
         DB::commit();
 
@@ -252,11 +272,16 @@ class CaisseController extends Controller
             'mode'                => $data['mode'],
             'type'                => $commande->type,
             'table'               => $commande->table?->numero,
+            'serveur'             => $commande->serveur?->name,
+            'date_commande'       => $commande->created_at,
+            'date_facture'        => $paiement->created_at,
+            'business_date'       => $paiement->business_date,
             'livreur'             => $commande->livreur?->name,
             'client'              => $commande->client?->nom,
             'items_non_prets'     => $itemsNonPrets, // liste des noms, vide si tout est prêt
             'items'               => $commande->items->map(fn($i) => [
                 'nom'        => $i->produit->nom,
+                'pack_nom'   => $i->pack_nom,
                 'quantite'   => $i->quantite,
                 'prix'       => $i->prix_unitaire,
                 'sous_total' => $i->sous_total,

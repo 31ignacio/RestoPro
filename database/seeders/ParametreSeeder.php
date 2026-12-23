@@ -14,8 +14,8 @@ class ParametreSeeder extends Seeder
      */
      public function run(): void {
         $params = [
-            'restaurant_nom'     => 'RestoPro',
-            'restaurant_adresse' => 'Cotonou, Bénin',
+            'restaurant_nom'     => 'OASIS LOUNGE BAR',
+            'restaurant_adresse' => 'Abomey-calavi, Bénin',
             'restaurant_tel'     => '+229 XX XX XX XX',
             'monnaie'            => 'FCFA',
             'monnaie_symbole'    => 'F',

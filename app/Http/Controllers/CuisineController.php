@@ -76,8 +76,8 @@ class CuisineController extends Controller
             '🍽 Commande prête — ' . $commande->numero,
             'Table ' . ($commande->table?->numero ?? 'Emporter') .
             ' — ' . $commande->items->count() . ' article(s) à servir',
-            ['serveur', 'admin', 'caissier'],
-            'caisse',
+            ['serveur'],
+            'serveur',
             '/commandes'
         );
 
@@ -111,6 +111,7 @@ class CuisineController extends Controller
                         'quantite' => $i->quantite,
                         'notes'    => $i->notes,
                         'statut'   => $i->statut,
+                        'pack_nom' => $i->pack_nom,
                     ]),
                 ];
             });

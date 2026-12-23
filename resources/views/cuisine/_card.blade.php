@@ -43,7 +43,12 @@
         @endif
         <div class="item-line {{ $isOld ? 'item-line-old' : '' }}">
             <div class="item-qty">{{ $item->quantite }}</div>
-            <div class="flex-grow-1">{{ $item->produit->nom }}</div>
+            <div class="flex-grow-1">
+                @if($item->pack_nom)
+                    <span class="badge text-bg-warning me-1">Pack : {{ $item->pack_nom }}</span>
+                @endif
+                {{ $item->produit->nom }}
+            </div>
             @if($isOld)
                 <small class="item-old-badge"><i class="bi bi-check2"></i> {{ $oldBadgeLabel($item->statut) }}</small>
             @endif

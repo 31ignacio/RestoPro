@@ -2,8 +2,13 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
+use App\BusinessDay;
+use App\AccompagnementGrillade;
 use App\StockService;
-use App\Models\{Commande, CommandeItem, TableRestaurant, Client, Produit, Notification};
+use App\Models\{Commande, CommandeItem, TableRestaurant, Client, Produit, Notification, Pack};
+use App\Models\HotelStay;
+use App\Models\HotelStayOrder;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -11,16 +16,19 @@ class CommandeController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Commande::with(['table', 'serveur', 'client', 'items'])
+        $dates = $request->validate([
+            'debut' => 'nullable|date_format:Y-m-d',
+            'fin' => 'nullable|date_format:Y-m-d',
+        ]);
+        $businessDate = BusinessDay::today()->toDateString();
+        $debut = $dates['debut'] ?? $businessDate;
+        $fin = $dates['fin'] ?? $businessDate;
+
+        $query = Commande::with(['table', 'serveur', 'client', 'items', 'hotelStayOrder.stay.room', 'hotelStayOrder.stay.customer'])
             ->orderByRaw("FIELD(statut,'en_attente','en_cuisson','prete','servie','payee','annulee')")
             ->latest();
 
-        // ✅ Par défaut : uniquement aujourd'hui
-        $debut = $request->get('debut', today()->format('Y-m-d'));
-        $fin   = $request->get('fin',   today()->format('Y-m-d'));
-
-        $query->whereDate('created_at', '>=', $debut)
-            ->whereDate('created_at', '<=', $fin);
+        BusinessDay::constrain($query, 'created_at', $debut, $fin);
 
         // Filtre statut
         if ($request->filled('statut') && $request->statut !== 'tous') {
@@ -39,7 +47,7 @@ class CommandeController extends Controller
 
         $commandes = $query->paginate(15)->withQueryString();
 
-        return view('commandes.index', compact('commandes'));
+        return view('commandes.index', compact('commandes', 'debut', 'fin', 'businessDate'));
     }
 
     public function poll(Request $request)
@@ -48,14 +56,17 @@ class CommandeController extends Controller
             'debut' => 'nullable|date_format:Y-m-d',
             'fin' => 'nullable|date_format:Y-m-d',
         ]);
-        $debut = $dates['debut'] ?? today()->format('Y-m-d');
-        $fin = $dates['fin'] ?? today()->format('Y-m-d');
+        $businessDate = BusinessDay::today()->toDateString();
+        $debut = $dates['debut'] ?? $businessDate;
+        $fin = $dates['fin'] ?? $businessDate;
 
-        $commandes = Commande::with(['table', 'serveur', 'client'])
+        $query = Commande::with(['table', 'serveur', 'client', 'hotelStayOrder.stay.room', 'hotelStayOrder.stay.customer'])
             ->withCount('items')
-            ->whereDate('created_at', '>=', $debut)
-            ->whereDate('created_at', '<=', $fin)
-            ->latest()
+            ->latest();
+
+        BusinessDay::constrain($query, 'created_at', $debut, $fin);
+
+        $commandes = $query
             ->get()
             ->map(fn ($commande) => [
                 'id' => $commande->id,
@@ -64,6 +75,7 @@ class CommandeController extends Controller
                 'type' => $commande->type,
                 'total' => $commande->total,
                 'created_at' => $commande->created_at,
+                'business_date' => $commande->business_date,
                 'table' => $commande->table,
                 'serveur' => $commande->serveur,
                 'client' => $commande->client,
@@ -82,29 +94,144 @@ class CommandeController extends Controller
             ->get()
             ->groupBy('categorie.nom');
         $clients  = Client::orderBy('nom')->get(['id', 'nom', 'telephone']);
+        $sejours  = HotelStay::with(['room', 'customer'])->where('statut', 'en_cours')->orderBy('arrive_at')->get();
+        $packs = Pack::where('disponible', true)
+            ->with(['produits' => fn ($query) => $query
+                ->where('disponible', true)
+                ->whereHas('categorie', fn ($categorie) => $categorie->where('actif', true))])
+            ->latest()
+            ->get()
+            ->filter(fn ($pack) => $pack->produits->count() >= 2)
+            ->values();
 
-        return view('commandes.create', compact('tables', 'produits', 'clients'));
+        return view('commandes.create', compact('tables', 'produits', 'clients', 'sejours', 'packs'));
     }
 
     public function store(Request $request)
     {
-        $request->validate([
+        $data = $request->validate([
             'type'     => 'required|in:sur_place,emporter,livraison',
-            'table_id' => 'nullable|required_if:type,sur_place|exists:tables_restaurant,id',
+            'table_id' => ['nullable', Rule::requiredIf(fn () => $request->input('type') === 'sur_place' && ! $request->filled('hotel_stay_id')), 'exists:tables_restaurant,id'],
+            'hotel_stay_id' => ['nullable', Rule::exists('hotel_stays', 'id')->where('statut', 'en_cours')],
             'client_id' => 'nullable|exists:clients,id',
             'cuisinier_id' => 'nullable|exists:users,id',
             'livreur_id' => 'nullable|exists:users,id',
             'frais_livraison' => 'nullable|numeric|min:0|max:10000000',
             'notes' => 'nullable|string|max:2000',
-            'items'    => 'required|array|min:1',
+            'items'    => 'required_without:packs|array|min:1',
             'items.*.produit_id' => 'required|distinct|exists:produits,id',
             'items.*.quantite'   => 'required|numeric|min:0.5|max:99',
             'items.*.notes'      => 'nullable|string|max:255',
+            'packs' => 'required_without:items|array|min:1',
+            'packs.*.pack_id' => 'required|distinct|exists:packs,id',
+            'packs.*.quantite' => 'required|integer|min:1|max:99',
+            'packs.*.notes' => 'nullable|string|max:255',
         ]);
 
+        $items = $data['items'] ?? [];
+        $packSelections = $data['packs'] ?? [];
         DB::beginTransaction();
         try {
-            if ($messageStock = $this->verifierDisponibiliteStock($request->items)) {
+            $hotelStay = null;
+            if ($request->filled('hotel_stay_id')) {
+                $hotelStay = HotelStay::whereKey($request->integer('hotel_stay_id'))->lockForUpdate()->first();
+                if (! $hotelStay || $hotelStay->statut !== 'en_cours') {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => 'Le séjour sélectionné n’est plus actif.'], 422);
+                }
+            }
+
+            $directProductIds = collect($items)->pluck('produit_id');
+            $grilladeDansCommande = AccompagnementGrillade::contientGrillade($directProductIds);
+            $platsDansCommande = AccompagnementGrillade::contientPlatsAfricainsFrancais($directProductIds);
+            $orderLines = [];
+
+            foreach ($items as $item) {
+                $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
+                    ->whereHas('categorie', fn ($query) => $query->where('actif', true))->first();
+                if (! $produit) {
+                    DB::rollBack();
+                    return response()->json(['success' => false, 'message' => 'Un produit de la commande n’est plus disponible.'], 422);
+                }
+
+                $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
+                $quantite = (float) $item['quantite'];
+                $orderLines[] = [
+                    'produit' => $produit,
+                    'quantite' => $quantite,
+                    'prix_unitaire' => $prixUnitaire,
+                    'sous_total' => Montant::entierSuperieur($quantite * $prixUnitaire),
+                    'notes' => $item['notes'] ?? null,
+                    'pack_nom' => null,
+                    'pack_instance' => null,
+                ];
+            }
+
+            $packIds = collect($packSelections)->pluck('pack_id')->map(fn ($id) => (int) $id);
+            $packsById = Pack::whereIn('id', $packIds)
+                ->where('disponible', true)
+                ->with(['produits.categorie'])
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            if ($packsById->count() !== count($packSelections)) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => 'Un pack sélectionné n’est plus disponible.'], 422);
+            }
+
+            foreach ($packSelections as $selection) {
+                $pack = $packsById->get((int) $selection['pack_id']);
+                $composants = $pack->produits->filter(
+                    fn ($produit) => $produit->disponible && $produit->categorie?->actif
+                )->values();
+
+                if ($composants->count() < 2 || $composants->count() !== $pack->produits->count()) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Le pack « '.$pack->nom.' » contient un produit indisponible.',
+                    ], 422);
+                }
+
+                $nombrePacks = (int) $selection['quantite'];
+                $prixTotalPack = Montant::entierSuperieur($pack->prix) * $nombrePacks;
+                $poids = $composants->map(
+                    fn ($produit) => max(0, (float) $produit->prix * (float) $produit->pivot->quantite)
+                );
+                $poidsTotal = $poids->sum();
+                if ($poidsTotal <= 0) {
+                    $poids = $composants->map(fn ($produit) => (float) $produit->pivot->quantite);
+                    $poidsTotal = $poids->sum();
+                }
+
+                $resteARepartir = $prixTotalPack;
+                $packInstance = (string) \Illuminate\Support\Str::uuid();
+                foreach ($composants as $index => $produit) {
+                    $quantiteParPack = (float) $produit->pivot->quantite;
+                    $quantiteTotale = $quantiteParPack * $nombrePacks;
+                    $sousTotal = $index === $composants->count() - 1
+                        ? $resteARepartir
+                        : (int) floor($prixTotalPack * $poids->get($index) / $poidsTotal);
+                    $resteARepartir -= $sousTotal;
+
+                    $orderLines[] = [
+                        'produit' => $produit,
+                        'quantite' => $quantiteTotale,
+                        'prix_unitaire' => $quantiteTotale > 0 ? round($sousTotal / $quantiteTotale, 2) : 0,
+                        'sous_total' => $sousTotal,
+                        'notes' => $selection['notes'] ?? null,
+                        'pack_nom' => $pack->nom,
+                        'pack_instance' => $packInstance,
+                    ];
+                }
+            }
+
+            $stockItems = array_map(fn ($line) => [
+                'produit_id' => $line['produit']->id,
+                'quantite' => $line['quantite'],
+            ], $orderLines);
+            if ($messageStock = $this->verifierDisponibiliteStock($stockItems)) {
                 DB::rollBack();
                 return response()->json(['success' => false, 'message' => $messageStock], 422);
             }
@@ -124,25 +251,24 @@ class CommandeController extends Controller
             ]);
 
             $sousTotal = 0;
-            foreach ($request->items as $item) {
-                $produit = Produit::whereKey($item['produit_id'])->where('disponible', true)
-                    ->whereHas('categorie', fn ($query) => $query->where('actif', true))->firstOrFail();
-                $erreurStock = $this->reserverQuantiteProduit($produit, (float) $item['quantite'], $commande->id, 'Réservation commande '.$commande->numero);
+            foreach ($orderLines as $line) {
+                $produit = $line['produit'];
+                $erreurStock = $this->reserverQuantiteProduit($produit, $line['quantite'], $commande->id, 'Réservation commande '.$commande->numero);
                 if ($erreurStock) {
                     DB::rollBack();
                     return response()->json(['success' => false, 'message' => $erreurStock], 422);
                 }
-                $prixUnitaire = Montant::entierSuperieur($produit->prix);
-                $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
-                $sousTotal += $ligne;
+                $sousTotal += $line['sous_total'];
 
                 CommandeItem::create([
                     'commande_id'   => $commande->id,
                     'produit_id'    => $produit->id,
-                    'quantite'      => $item['quantite'],
-                    'prix_unitaire' => $prixUnitaire,
-                    'sous_total'    => $ligne,
-                    'notes'         => $item['notes'] ?? null,
+                    'quantite'      => $line['quantite'],
+                    'prix_unitaire' => $line['prix_unitaire'],
+                    'sous_total'    => $line['sous_total'],
+                    'notes'         => $line['notes'],
+                    'pack_nom'      => $line['pack_nom'],
+                    'pack_instance' => $line['pack_instance'],
                     'statut'        => 'en_attente',
                     'stock_reserve' => $produit->gerer_stock,
                     'vague'         => 1,
@@ -154,6 +280,14 @@ class CommandeController extends Controller
                 'total'      => Montant::entierSuperieur($sousTotal + ($request->frais_livraison ?: 0)),
                 'remise'     => 0,
             ]);
+
+            if ($hotelStay) {
+                HotelStayOrder::create([
+                    'hotel_stay_id' => $hotelStay->id,
+                    'commande_id' => $commande->id,
+                    'imputed_by' => auth()->id(),
+                ]);
+            }
 
             // Occuper la table
             if ($request->table_id) {
@@ -187,7 +321,7 @@ class CommandeController extends Controller
 
     public function show(Commande $commande)
     {
-        $commande->load(['table', 'serveur', 'client', 'items.produit', 'paiement']);
+        $commande->load(['table', 'serveur', 'client', 'items.produit', 'paiement', 'hotelStayOrder.stay.room', 'hotelStayOrder.stay.customer']);
 
         if (request()->expectsJson() || request()->wantsJson() || request()->ajax()) {
             return response()->json($commande);
@@ -306,6 +440,10 @@ class CommandeController extends Controller
     // Supprimer un article
    public function removeItem(Commande $commande, CommandeItem $item)
     {
+        if ($item->commande_id !== $commande->id) {
+            abort(404);
+        }
+
         // Un article n'est supprimable QUE tant qu'il n'a jamais quitté
         // 'en_attente' — dès qu'il a été envoyé en cuisine (statut synchronisé
         // vers en_cuisson au moment de l'envoi), il est figé définitivement,
@@ -328,13 +466,45 @@ class CommandeController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($item, $commande) {
-            app(StockService::class)->liberer($item, auth()->id(), 'Article retiré de la commande '.$commande->numero);
-            $item->delete();
+        $removed = DB::transaction(function () use ($item, $commande) {
+            $commandeVerrouillee = Commande::whereKey($commande->id)->lockForUpdate()->first();
+            if (! $commandeVerrouillee || $commandeVerrouillee->statut !== 'en_attente') {
+                return false;
+            }
+
+            $items = $commandeVerrouillee->items()
+                ->when($item->pack_instance, fn ($query) => $query->where('pack_instance', $item->pack_instance))
+                ->when(! $item->pack_instance, fn ($query) => $query->whereKey($item->id))
+                ->lockForUpdate()
+                ->get();
+
+            if ($items->isEmpty() || $items->contains(fn ($line) => $line->statut !== 'en_attente')) {
+                return false;
+            }
+
+            foreach ($items as $line) {
+                app(StockService::class)->liberer($line, auth()->id(), 'Article retiré de la commande '.$commande->numero);
+                $line->delete();
+            }
+
+            return true;
         });
+
+        if (! $removed) {
+            return response()->json([
+                'success' => false,
+                'bloquee' => true,
+                'message' => 'Le pack ou l’article a déjà été transmis en cuisine et ne peut plus être retiré.',
+            ], 422);
+        }
+
         $commande->calculerTotal();
         $this->notifierModificationCuisine($commande);
-        return response()->json(['success' => true, 'message' => 'Article retiré.', 'total' => $commande->total]);
+        return response()->json([
+            'success' => true,
+            'message' => $item->pack_instance ? 'Pack retiré.' : 'Article retiré.',
+            'total' => $commande->total,
+        ]);
     }
 
     private function notifierModificationCuisine(Commande $commande): void
@@ -432,6 +602,12 @@ class CommandeController extends Controller
 
             DB::beginTransaction();
             try {
+                $grilladeDansCommande = AccompagnementGrillade::contientGrillade(
+                    collect($request->items)->pluck('produit_id')->merge($commande->items->pluck('produit_id'))
+                );
+                $platsDansCommande = AccompagnementGrillade::contientPlatsAfricainsFrancais(
+                    collect($request->items)->pluck('produit_id')->merge($commande->items->pluck('produit_id'))
+                );
                 if ($messageStock = $this->verifierDisponibiliteStock($request->items, $commande)) {
                     DB::rollBack();
                     return response()->json(['success' => false, 'message' => $messageStock], 422);
@@ -474,7 +650,7 @@ class CommandeController extends Controller
                                 'stock_reserve' => $produit->gerer_stock || $existing->stock_reserve,
                             ]);
                         } else {
-                            $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                            $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
                             CommandeItem::create([
                                 'commande_id'   => $commande->id,
                                 'produit_id'    => $produit->id,
@@ -504,7 +680,7 @@ class CommandeController extends Controller
                             DB::rollBack();
                             return response()->json(['success' => false, 'message' => $erreurStock], 422);
                         }
-                        $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                        $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
                         CommandeItem::create([
                             'commande_id'   => $commande->id,
                             'produit_id'    => $produit->id,
@@ -552,8 +728,8 @@ class CommandeController extends Controller
             $nouveauStatut = $request->statut;
             $statutActuel  = $commande->statut;
 
-            $estCuisineOuAdmin = $user && ($user->hasRole('cuisinier') || $user->hasRole('admin'));
-            $estServeurQuiSert = $user && $user->hasRole('serveur')
+            $estCuisineOuAdmin = $user && ($user->hasPermission('kitchen.manage') || $user->hasPermission('orders.manage'));
+            $estServeurQuiSert = $user && $user->hasPermission('orders.manage')
                 && $statutActuel === 'prete' && $nouveauStatut === 'servie';
 
             if (!$estCuisineOuAdmin && !$estServeurQuiSert) {
@@ -563,7 +739,7 @@ class CommandeController extends Controller
                 ], 403);
             }
 
-            if ($user->hasRole('cuisinier') && !$user->hasRole('admin') && !$commande->canBeManagedBy($user)) {
+            if ($user->hasPermission('kitchen.manage') && !$user->hasPermission('orders.manage') && !$commande->canBeManagedBy($user)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Cette commande ne vous est pas attribuée.',

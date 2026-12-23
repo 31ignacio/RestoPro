@@ -232,11 +232,12 @@
                             <span id="pwd_optional" class="text-muted d-none" style="font-weight:400;font-size:12px">(laisser vide pour ne pas changer)</span>
                         </label>
                         <div class="input-group">
-                            <input type="password" id="u_password" class="form-control" placeholder="••••••••">
+                            <input type="password" id="u_password" class="form-control" placeholder="Au moins 5 caractères">
                             <span class="input-group-text" style="cursor:pointer" onclick="togglePwd('u_password')">
                                 <i class="bi bi-eye"></i>
                             </span>
                         </div>
+                        <div class="form-text" id="pwd_help">Au moins 5 caractères. Tous les caractères sont acceptés.</div>
                         <div class="invalid-feedback" id="err_password"></div>
                     </div>
                     <div class="col-12" id="pwd_confirm_wrap">
@@ -645,7 +646,10 @@ function resetUserForm() {
     });
     ['err_name','err_email','err_password'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.textContent = '';
+        if (el) {
+            el.textContent = '';
+            el.classList.remove('d-block');
+        }
     });
     document.getElementById('u_actif').checked = true;
     updateModalPreview();
@@ -688,6 +692,7 @@ function saveUser() {
     ['u_name','u_email','u_password'].forEach(i => {
         document.getElementById(i)?.classList.remove('is-invalid');
     });
+    document.getElementById('err_password').classList.remove('d-block');
 
     const payload = {
         name:                  document.getElementById('u_name').value.trim(),
@@ -733,6 +738,7 @@ function saveUser() {
                 if (d.errors.password) {
                     document.getElementById('u_password').classList.add('is-invalid');
                     document.getElementById('err_password').textContent = d.errors.password[0];
+                    document.getElementById('err_password').classList.add('d-block');
                 }
             } else {
                 toastr.error(d.message ?? 'Erreur de validation.');

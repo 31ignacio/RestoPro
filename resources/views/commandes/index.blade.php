@@ -14,7 +14,7 @@
             <span id="subtitle-count">{{ $commandes->total() }} commande(s)</span>
         </div>
     </div>
-    @if(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'))
+    @if(auth()->user()->hasPermission('orders.manage'))
     <a href="{{ route('commandes.create') }}" class="btn-new-cmd">
         <i class="bi bi-plus-lg"></i>Nouvelle commande
     </a>
@@ -99,13 +99,13 @@
             <div class="filter-block filter-date">
                 <span class="filter-label">Du</span>
                 <input type="date" id="date-debut" class="form-control form-control-sm date-input"
-                    value="{{ today()->format('Y-m-d') }}">
+                    value="{{ $debut }}">
             </div>
 
             <div class="filter-block filter-date">
                 <span class="filter-label">Au</span>
                 <input type="date" id="date-fin" class="form-control form-control-sm date-input"
-                    value="{{ today()->format('Y-m-d') }}">
+                    value="{{ $fin }}">
             </div>
 
             <div class="filter-block filter-search">
@@ -155,13 +155,16 @@
                     <tr id="cmd-row-{{ $cmd->id }}"
                         data-statut="{{ $cmd->statut }}"
                         data-search="{{ strtolower($cmd->numero.' '.($cmd->table?->numero ?? '').' '.$cmd->serveur->name) }}"
-                        data-date="{{ $cmd->created_at->format('Y-m-d') }}">
+                        data-date="{{ $cmd->business_date }}">
 
                         <td class="ps-4">
                             <div class="cell-primary">{{ $cmd->numero }}</div>
                             <small class="text-muted">
                                 {{ $cmd->type === 'sur_place' ? 'Sur place' : ($cmd->type === 'emporter' ? 'Emporter' : 'Livraison') }}
                             </small>
+                            @if($cmd->hotelStayOrder?->stay)
+                                <div><span class="badge text-bg-primary mt-1">Ch. {{ $cmd->hotelStayOrder->stay->room->numero }} · Facture séjour</span></div>
+                            @endif
                         </td>
 
                         <td>
@@ -225,7 +228,7 @@
                                     title="Voir le détail">
                                     <i class="bi bi-eye"></i>
                                 </button>
-                                @if(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'))
+                                @if(auth()->user()->hasPermission('orders.manage'))
                                 @if(!in_array($cmd->statut, ['payee','annulee']))
                                 <a href="{{ route('commandes.show', $cmd) }}"
                                     class="action-btn" title="Modifier">
@@ -619,6 +622,15 @@
         // ── ÉTAT FILTRES ──────────────────────────────────────
         let currentStatut = 'tous';
         let currentSearch = '';
+        const BUSINESS_TODAY = @json($businessDate);
+
+        function parseBusinessDate(date) {
+            return new Date(`${date}T00:00:00Z`);
+        }
+
+        function formatBusinessDate(date) {
+            return date.toISOString().slice(0, 10);
+        }
 
         // ── FILTRE STATUT ─────────────────────────────────────
         function setStatut(statut, btn) {
@@ -639,24 +651,23 @@
             document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
 
-            const today  = new Date();
-            const fmt    = d => d.toISOString().split('T')[0];
+            const today  = parseBusinessDate(BUSINESS_TODAY);
             const debut  = document.getElementById('date-debut');
             const fin    = document.getElementById('date-fin');
 
             if (period === 'today') {
-                debut.value = fin.value = fmt(today);
+                debut.value = fin.value = BUSINESS_TODAY;
             } else if (period === 'week') {
                 const mon = new Date(today);
-                mon.setDate(today.getDate() - today.getDay() + 1);
-                debut.value = fmt(mon);
-                fin.value   = fmt(today);
+                mon.setUTCDate(today.getUTCDate() - (today.getUTCDay() || 7) + 1);
+                debut.value = formatBusinessDate(mon);
+                fin.value   = BUSINESS_TODAY;
             } else if (period === 'month') {
-                debut.value = fmt(new Date(today.getFullYear(), today.getMonth(), 1));
-                fin.value   = fmt(today);
+                debut.value = formatBusinessDate(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)));
+                fin.value   = BUSINESS_TODAY;
             } else if (period === 'all') {
                 debut.value = '2020-01-01';
-                fin.value   = fmt(today);
+                fin.value   = BUSINESS_TODAY;
             }
         }
 
@@ -783,7 +794,7 @@
 
                 const actionsHtml = (() => {
                     let btns = '';
-                    const canManageOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+                    const canManageOrders = @json(auth()->user()->hasPermission('orders.manage'));
                     if (canManageOrders && !['payee','annulee','en_cuisson'].includes(d.statut)) {
                         btns += `<a href="/commandes/${d.id}" class="btn btn-outline-dark flex-fill">
                             <i class="bi bi-pencil me-1"></i>Modifier
@@ -1001,7 +1012,7 @@
 
             const debut = params.get('debut');
             const fin   = params.get('fin');
-            const today = new Date().toISOString().split('T')[0];
+            const today = BUSINESS_TODAY;
 
             if (debut === today && fin === today) {
                 document.querySelector('[data-period="today"]')?.classList.add('active');
@@ -1029,7 +1040,7 @@
             annulee:    ['Annulée',    'badge-annulee'],
         };
 
-        const canServeOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+        const canServeOrders = @json(auth()->user()->hasPermission('orders.manage'));
         const pendingServerAlerts = new Map(Object.entries(@json($commandes->getCollection()
             ->where('statut', 'prete')
             ->mapWithKeys(fn ($cmd) => [$cmd->id => $cmd->numero])))
@@ -1056,7 +1067,7 @@
         }
 
         function buildActionsHtmlCmd(cmd) {
-            const canManageOrders = @json(auth()->user()->hasRole('admin') || auth()->user()->hasRole('serveur'));
+            const canManageOrders = @json(auth()->user()->hasPermission('orders.manage'));
             let html = `<button type="button" class="action-btn js-cmd-detail" data-cmd-id="${cmd.id}" title="Voir le détail"><i class="bi bi-eye"></i></button>`;
             if (canManageOrders && !['payee','annulee'].includes(cmd.statut)) {
                 html += `<a href="/commandes/${cmd.id}" class="action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>`;
@@ -1077,7 +1088,7 @@
                 : `<span class="table-badge emporter"><i class="bi bi-bag me-1"></i>Emporter</span>`;
             const typeLabel = cmd.type === 'sur_place' ? 'Sur place' : (cmd.type === 'emporter' ? 'Emporter' : 'Livraison');
             const searchStr = `${cmd.numero} ${cmd.table?.numero ?? ''} ${cmd.serveur?.name ?? ''}`.toLowerCase();
-            const dateStr   = (cmd.created_at || '').slice(0, 10);
+            const dateStr   = cmd.business_date || (cmd.created_at || '').slice(0, 10);
             const heure     = new Date(cmd.created_at).toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
             const serveurInit = (cmd.serveur?.name ?? '??').substring(0, 2).toUpperCase();
             const serveurNom  = (cmd.serveur?.name ?? '').substring(0, 12);

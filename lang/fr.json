@@ -1,0 +1,8 @@
+{
+    "The given data was invalid.": "Les données fournies sont invalides.",
+    "Unauthenticated.": "Votre session a expiré. Veuillez vous reconnecter.",
+    "Forbidden": "Vous n’êtes pas autorisé à effectuer cette action.",
+    "Not Found": "La page demandée est introuvable.",
+    "Server Error": "Une erreur est survenue sur le serveur. Veuillez réessayer.",
+    "Service Unavailable": "Le service est temporairement indisponible."
+}

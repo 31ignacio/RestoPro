@@ -169,7 +169,7 @@
                                 @else<span class="rank-num">{{ $i+1 }}</span>
                                 @endif
                             </td>
-                            <td class="prod-nom">{{ $p->nom }}</td>
+                            <td class="prod-nom">{{ $p->nom }}@if($p->description)<details class="report-desc small text-secondary fw-normal mt-1"><summary style="display:inline-flex;align-items:center;gap:4px;list-style:none;color:#9a593a;font-weight:700;cursor:pointer"><i class="bi bi-chevron-down"></i> Description</summary><div class="mt-1" style="white-space:pre-line">{{ $p->description }}</div></details>@endif</td>
                             <td class="text-center">
                                 <span class="qty-badge">{{ $p->total_vendu }}</span>
                             </td>
@@ -448,6 +448,7 @@
 .rank-num     { font-size: 12px; color: var(--muted); font-weight: 700; }
 
 .prod-nom { font-weight: 700; color: var(--ink); }
+.report-desc summary::-webkit-details-marker { display:none; }
 .prod-ca  { font-weight: 700; color: var(--gold) !important; }
 .qty-badge {
     display: inline-block;

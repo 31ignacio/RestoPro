@@ -502,7 +502,7 @@ function genererQR() {
 function imprimerQR() {
     const img    = document.getElementById('qr-image');
     const titre  = document.getElementById('qr-modal-title').textContent;
-    const resto  = '{{ \App\Models\Parametre::get("restaurant_nom","RestoPro") }}';
+    const resto  = '{{ \App\Models\Parametre::get("restaurant_nom","OASIS LOUNGE BAR") }}';
 
     const win = window.open('', '_blank', 'width=400,height=600');
     win.document.write(`<!DOCTYPE html>

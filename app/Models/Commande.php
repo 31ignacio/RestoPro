@@ -3,12 +3,19 @@
 namespace App\Models;
 
 use App\Montant;
+use App\BusinessDay;
 use Illuminate\Database\Eloquent\Model;
 
 class Commande extends Model
 {
     protected $fillable = ['numero','table_id','client_id','user_id','cuisinier_id','livreur_id','frais_livraison','type','statut','sous_total','remise','total','notes','prise_en_charge_at','prete_at','motif_annulation','public_edit_token'];
     protected $casts    = ['prise_en_charge_at' => 'datetime', 'prete_at' => 'datetime', 'frais_livraison' => 'decimal:2'];
+    protected $appends  = ['business_date'];
+
+    public function getBusinessDateAttribute(): string
+    {
+        return BusinessDay::dateFor($this->created_at ?? now())->toDateString();
+    }
 
     public function table()   { return $this->belongsTo(TableRestaurant::class, 'table_id'); }
     public function client()  { return $this->belongsTo(Client::class); }
@@ -17,6 +24,7 @@ class Commande extends Model
     public function livreur() { return $this->belongsTo(User::class, 'livreur_id'); }
     public function items()   { return $this->hasMany(CommandeItem::class); }
     public function paiement(){ return $this->hasOne(Paiement::class); }
+    public function hotelStayOrder(){ return $this->hasOne(\App\Models\HotelStayOrder::class, 'commande_id'); }
 
     public function canBeManagedBy(?User $user): bool
     {
@@ -24,11 +32,11 @@ class Commande extends Model
             return false;
         }
 
-        if ($user->hasRole('admin')) {
+        if ($user->hasPermission('orders.manage')) {
             return true;
         }
 
-        if (! $user->hasRole('cuisinier')) {
+        if (! $user->hasPermission('kitchen.manage')) {
             return false;
         }
 
@@ -52,7 +60,7 @@ class Commande extends Model
     }
 
     public static function genererNumero(): string {
-        $date = now()->format('Ymd');
+        $date = BusinessDay::today()->format('Ymd');
         return 'CMD-'.$date.'-'.strtoupper(\Illuminate\Support\Str::random(8));
     }
     

@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\BusinessDay;
 use App\Models\{Stock, MouvementStock, Produit};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -9,6 +10,10 @@ class StockController extends Controller
 {
     public function index(Request $request)
     {
+        $dates = $request->validate([
+            'debut' => 'nullable|date_format:Y-m-d',
+            'fin' => 'nullable|date_format:Y-m-d',
+        ]);
         Produit::where('gerer_stock', true)->whereDoesntHave('stock')->get()->each(fn ($produit) => Stock::create(['produit_id' => $produit->id, 'quantite' => 0]));
         $stocks = Stock::with(['produit.categorie'])->whereHas('produit', fn ($q) => $q->where('gerer_stock', true))
             ->orderByRaw('quantite <= seuil_alerte DESC')
@@ -16,8 +21,8 @@ class StockController extends Controller
             ->get();
 
         $mouvementsQuery = MouvementStock::with(['stock.produit', 'user'])->whereHas('stock.produit', fn ($q) => $q->where('gerer_stock', true));
-        if ($request->filled('debut')) $mouvementsQuery->whereDate('created_at', '>=', $request->debut);
-        if ($request->filled('fin')) $mouvementsQuery->whereDate('created_at', '<=', $request->fin);
+        if (isset($dates['debut'])) $mouvementsQuery->where('created_at', '>=', BusinessDay::startAt($dates['debut']));
+        if (isset($dates['fin'])) $mouvementsQuery->where('created_at', '<', BusinessDay::endExclusive($dates['fin']));
         if (in_array($request->type, ['entree', 'sortie', 'ajustement'], true)) $mouvementsQuery->where('type', $request->type);
         if ($request->filled('produit_id')) $mouvementsQuery->whereHas('stock', fn ($q) => $q->where('produit_id', $request->produit_id));
         $mouvements = $mouvementsQuery->latest()->paginate(15, ['*'], 'mouvements_page')->withQueryString();

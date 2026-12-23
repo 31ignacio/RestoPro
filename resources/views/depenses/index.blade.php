@@ -262,7 +262,7 @@
                 <div class="rp-field">
                     <label class="rp-label">Date <span class="rp-req">*</span></label>
                     <input type="date" id="dep_date" class="rp-input"
-                        value="{{ today()->format('Y-m-d') }}">
+                        value="{{ $businessDate }}">
                 </div>
 
                 <div class="rp-field">
@@ -722,7 +722,7 @@ function openDepenseModal(id = null) {
     document.getElementById('dep_libelle').value   = '';
     document.getElementById('dep_montant').value   = '';
     notes.value = ''; notes.style.height = 'auto';
-    document.getElementById('dep_date').value      = '{{ today()->format("Y-m-d") }}';
+    document.getElementById('dep_date').value      = '{{ $businessDate }}';
     document.getElementById('dep_categorie').value = 'fournisseur';
     document.getElementById('depModalTitle').textContent =
         id ? 'Modifier la dépense' : 'Nouvelle dépense';

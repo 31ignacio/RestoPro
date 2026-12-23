@@ -141,7 +141,7 @@
                 <div class="pgc-body">
                     <div class="pgc-nom">{{ $p->nom }}</div>
                     @if($p->description)
-                    <div class="prod-desc prod-desc--grid">{{ $p->description }}</div>
+                    <details class="prod-desc prod-desc--grid"><summary><i class="bi bi-chevron-down"></i> Description</summary><div class="prod-desc-text">{{ $p->description }}</div></details>
                     @endif
                     <div class="pgc-footer">
                         <div class="pgc-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
@@ -208,7 +208,7 @@
             <div class="prod-row-main">
                 <div class="prod-row-name">{{ $p->nom }}</div>
                 @if($p->description)
-                <div class="prod-row-desc">{{ $p->description }}</div>
+                <details class="prod-row-desc"><summary><i class="bi bi-chevron-down"></i> Description</summary><div>{{ $p->description }}</div></details>
                 @endif
                 <div class="prod-row-meta">
                     <span class="cat-pill-badge"
@@ -409,7 +409,12 @@
     overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical;
     word-break: break-word;
 }
-.prod-desc--grid { -webkit-line-clamp: 2; margin-bottom: 10px; }
+.prod-desc--grid { display:block; -webkit-line-clamp: unset; margin-bottom: 10px; white-space:pre-line; }
+.prod-desc--grid summary,.prod-row-desc summary{display:inline-flex;align-items:center;gap:5px;list-style:none;color:#9a593a;font-weight:700;font-size:11px;cursor:pointer}
+.prod-desc--grid summary::-webkit-details-marker,.prod-row-desc summary::-webkit-details-marker{display:none}
+.prod-desc--grid summary i,.prod-row-desc summary i{font-size:10px;transition:transform .16s}
+.prod-desc--grid[open] summary i,.prod-row-desc[open] summary i{transform:rotate(180deg)}
+.prod-desc-text,.prod-row-desc div{display:block;margin-top:5px;white-space:pre-line;overflow-wrap:anywhere}
 .prod-desc--detail {
     display: block; -webkit-line-clamp: unset;
     font-size: 13px; color: #6b7280; white-space: pre-line;
@@ -509,8 +514,8 @@
 .prod-row-main { flex: 1 1 220px; min-width: 160px; }
 .prod-row-name { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.3; }
 .prod-row-desc {
-    font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4;
-    overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; word-break: break-word;
+    font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.4;
+    word-break:break-word;
 }
 .prod-row-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 

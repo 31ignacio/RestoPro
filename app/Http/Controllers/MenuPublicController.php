@@ -2,8 +2,10 @@
 namespace App\Http\Controllers;
 
 use App\Montant;
+use App\AccompagnementGrillade;
 use App\StockService;
 use App\Models\{TableRestaurant, Categorie, Produit, Commande, CommandeItem, Parametre};
+use App\CategorieCommande;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -29,12 +31,16 @@ class MenuPublicController extends Controller
             return redirect()->route('menu.suivi_table', $uuid);
         }
 
-        $categories = $this->categoriesMenu();
+        [$categories, $accompagnements, $categorieGrilladesId] = $this->categoriesEtAccompagnements();
+        $grilladeProductIds = $categories->flatMap->produits
+            ->filter(fn (Produit $produit) => CategorieCommande::produitEstPlatPrincipal($produit))
+            ->pluck('id')->values();
+        $accompagnementProductIds = $accompagnements->pluck('id')->values();
 
         $restaurant = $this->getRestaurantInfo();
         $commandeActive = null;
 
-        return view('menu.index', compact('table', 'categories', 'restaurant', 'commandeActive'));
+        return view('menu.index', compact('table', 'categories', 'accompagnements', 'categorieGrilladesId', 'grilladeProductIds', 'accompagnementProductIds', 'restaurant', 'commandeActive'));
     }
     public function suiviTable(string $uuid)
     {
@@ -53,13 +59,31 @@ class MenuPublicController extends Controller
         }
 
         // ✅ Charger tous les produits pour la modification
-        $categories = $this->categoriesMenu();
+        [$categories, $accompagnements, $categorieGrilladesId] = $this->categoriesEtAccompagnements();
+        $grilladeProductIds = $categories->flatMap->produits
+            ->filter(fn (Produit $produit) => CategorieCommande::produitEstPlatPrincipal($produit))
+            ->pluck('id')->values();
+        $accompagnementProductIds = $accompagnements->pluck('id')->values();
 
         $restaurant = $this->getRestaurantInfo();
 
         return view('menu.suivi_table', compact(
-            'table', 'commandesActives', 'restaurant', 'categories'
+            'table', 'commandesActives', 'restaurant', 'categories', 'accompagnements',
+            'categorieGrilladesId', 'grilladeProductIds', 'accompagnementProductIds'
         ));
+    }
+
+    private function categoriesEtAccompagnements(): array
+    {
+        $categories = $this->categoriesMenu();
+        $categorieGrillades = $categories->first(fn (Categorie $categorie) => CategorieCommande::estGrillades($categorie->nom));
+        $categoriesAccompagnements = $categories->filter(fn (Categorie $categorie) => CategorieCommande::estAccompagnement($categorie->nom));
+        $accompagnements = $categories->contains(fn (Categorie $categorie) => CategorieCommande::estPlatPrincipal($categorie->nom))
+            ? $categoriesAccompagnements->flatMap->produits->values()
+            : collect();
+        $categories = $categories->reject(fn (Categorie $categorie) => $categoriesAccompagnements->contains('id', $categorie->id))->values();
+
+        return [$categories, $accompagnements, $categorieGrillades?->id];
     }
 
     public function commander(Request $request)
@@ -99,6 +123,8 @@ class MenuPublicController extends Controller
             ]);
 
             $sousTotal = 0;
+            $grilladeDansCommande = AccompagnementGrillade::contientGrillade(collect($request->items)->pluck('produit_id'));
+            $platsDansCommande = AccompagnementGrillade::contientPlatsAfricainsFrancais(collect($request->items)->pluck('produit_id'));
             foreach ($request->items as $item) {
                 $produit = Produit::whereKey($item['produit_id'])
                     ->where('disponible', true)
@@ -111,7 +137,7 @@ class MenuPublicController extends Controller
                         return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant. Disponible : '.($produit->stock?->quantite ?? 0).'.'], 422);
                     }
                 }
-                $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
                 $ligne = Montant::entierSuperieur($item['quantite'] * $prixUnitaire);
                 $sousTotal += $ligne;
 
@@ -274,6 +300,12 @@ class MenuPublicController extends Controller
 
         DB::beginTransaction();
         try {
+        $grilladeDansCommande = AccompagnementGrillade::contientGrillade(
+            collect($data['items'])->pluck('produit_id')->merge($commande->items->pluck('produit_id'))
+        );
+        $platsDansCommande = AccompagnementGrillade::contientPlatsAfricainsFrancais(
+            collect($data['items'])->pluck('produit_id')->merge($commande->items->pluck('produit_id'))
+        );
 
         if ($data['mode'] === 'modifier') {
             // ── ÉDITION : uniquement tant que la commande est modifiable ──
@@ -315,7 +347,7 @@ class MenuPublicController extends Controller
                     DB::rollBack();
                     return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant.'], 422);
                 }
-                $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
 
                 if ($ligne) {
                     $ligne->update([
@@ -356,7 +388,7 @@ class MenuPublicController extends Controller
                     DB::rollBack();
                     return response()->json(['success' => false, 'message' => $produit->nom.' : stock insuffisant.'], 422);
                 }
-                $prixUnitaire = Montant::entierSuperieur($produit->prix);
+                $prixUnitaire = AccompagnementGrillade::prixUnitaire($produit, $grilladeDansCommande, $platsDansCommande);
                 $commande->items()->create([
                     'produit_id'    => $produit->id,
                     'quantite'      => $item['quantite'],
@@ -443,7 +475,7 @@ class MenuPublicController extends Controller
     private function getRestaurantInfo(): array
     {
         return [
-            'nom'     => Parametre::get('restaurant_nom', 'RestoPro'),
+            'nom'     => Parametre::get('restaurant_nom', 'OASIS LOUNGE BAR'),
             'adresse' => Parametre::get('restaurant_adresse', ''),
             'tel'     => Parametre::get('restaurant_tel', ''),
             'monnaie' => Parametre::get('monnaie_symbole', 'F'),

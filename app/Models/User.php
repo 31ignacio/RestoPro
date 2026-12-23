@@ -25,4 +25,9 @@ class User extends Authenticatable {
     public function hasAnyRole(array $roles): bool {
         return in_array($this->role?->nom, $roles);
     }
+
+    public function hasPermission(string $permission): bool
+    {
+        return $this->role?->hasPermission($permission) ?? false;
+    }
 }

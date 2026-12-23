@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'RestoPro') — RestoPro</title>
+    <title>@yield('title', 'OASIS') — OASIS LOUNGE BAR</title>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -384,12 +384,13 @@
 
         /* ── RESPONSIVE ── */
         @media (max-width: 991px) {
+            #topbar { padding-right: 16px; padding-left: 16px; }
             #sidebar { transform: translateX(-100%); width: var(--sidebar-width); }
             #sidebar.show { transform: translateX(0); }
             body.sidebar-collapsed #sidebar { width: var(--sidebar-width); }
             #topbar { left: 0; }
             body.sidebar-collapsed #topbar { left: 0; }
-            #main-content { margin-left: 0; }
+            #main-content { width: 100%; margin-left: 0; }
             body.sidebar-collapsed #main-content { margin-left: 0; }
 
             /* Sur mobile le sidebar est toujours en pleine largeur : le texte
@@ -418,6 +419,24 @@
                 border: none;
             }
         }
+
+        @media (max-width: 767px) {
+            .content-inner { padding: 20px 16px; }
+            .notif-panel { width: min(360px, calc(100vw - 24px)); }
+            .table th, .table td { padding: .55rem .6rem; }
+        }
+
+        @media (max-width: 575px) {
+            :root { --topbar-height: 60px; }
+            #topbar { gap: 8px; padding: 0 10px; }
+            .topbar-title { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+            .topbar-breadcrumb { display: none; }
+            .topbar-btn { width: 36px; height: 36px; border-radius: 10px; }
+            .content-inner { padding: 14px 10px; }
+            .notif-panel { right: -48px; width: calc(100vw - 20px); }
+            .card { border-radius: 12px; }
+            .modal-dialog { margin: .5rem; }
+        }
     </style>
     @stack('styles')
 </head>
@@ -430,29 +449,26 @@
 
 <nav id="sidebar">
     <div class="sidebar-logo">
-        <div class="logo-icon">R</div>
-        <div class="logo-text">Resto<span>Pro</span></div>
+        <div class="logo-icon">O</div>
+        <div class="logo-text">OASIS LOUNGE<span> BAR</span></div>
     </div>
-
-    @php $role = auth()->user()->role->nom; @endphp
 
     <div class="sidebar-nav-area">
 
-        {{-- PRINCIPAL --}}
-        {{-- @if($role === 'admin') --}}
+        @unless(auth()->user()->hasRole('serveur') || auth()->user()->hasRole('cuisinier') || auth()->user()->hasRole('caissier'))
         <div class="sidebar-section">Principal</div>
         <a href="{{ route('dashboard') }}" title="Tableau de bord"
             class="nav-link-item {{ request()->routeIs('dashboard') ? 'active' : '' }}">
             <i class="bi bi-grid-1x2"></i> <span class="nav-text">Tableau de bord</span>
         </a>
-        {{-- @endif --}}
+        @endunless
 
         {{-- SERVICE --}}
-        @if(in_array($role, ['admin','caissier','serveur','cuisinier']))
+        @if(auth()->user()->hasPermission('orders.view') || auth()->user()->hasPermission('cash.manage') || auth()->user()->hasPermission('kitchen.manage') || auth()->user()->hasPermission('hotel.view') || auth()->user()->hasPermission('hotel.housekeeping') || auth()->user()->hasPermission('rooms.manage'))
         <div class="sidebar-section">Service</div>
         @endif
 
-        @if(in_array($role, ['admin','serveur']))
+        @if(auth()->user()->hasPermission('orders.view'))
         @php $enCours = \App\Models\Commande::whereNotIn('statut',['payee','annulee'])->count(); @endphp
         <a href="{{ route('commandes.index') }}" title="Commandes"
             class="nav-link-item {{ request()->routeIs('commandes.*') ? 'active' : '' }}">
@@ -462,14 +478,14 @@
             @endif
         </a>
         @endif
-         @if($role === 'admin')
+         @if(auth()->user()->hasPermission('tables.manage'))
         <a href="{{ route('tables.index') }}" title="Tables"
             class="nav-link-item {{ request()->routeIs('tables.*') ? 'active' : '' }}">
             <i class="bi bi-grid"></i> <span class="nav-text">Tables</span>
         </a>
         @endif
 
-        @if(in_array($role, ['admin','cuisinier']))
+        @if(auth()->user()->hasPermission('kitchen.manage'))
         @php $aCuire = \App\Models\Commande::whereIn('statut',['en_attente','en_cuisson'])->count(); @endphp
         <a href="{{ route('cuisine.index') }}" title="Cuisine"
             class="nav-link-item {{ request()->routeIs('cuisine.*') ? 'active' : '' }}">
@@ -480,15 +496,28 @@
         </a>
         @endif
 
-        @if(in_array($role, ['admin','caissier']))
+        @if(auth()->user()->hasPermission('cash.manage'))
         <a href="{{ route('caisse.index') }}" title="Caisse"
             class="nav-link-item {{ request()->routeIs('caisse.*') ? 'active' : '' }}">
             <i class="bi bi-currency-exchange"></i> <span class="nav-text">Caisse</span>
         </a>
         @endif
+        @if(auth()->user()->hasPermission('rooms.manage'))
+        <a href="{{ route('rooms.index') }}" title="Hébergement"
+            class="nav-link-item {{ request()->routeIs('rooms.*') ? 'active' : '' }}">
+            <i class="bi bi-door-open"></i> <span class="nav-text">Hébergement</span>
+        </a>
+        @endif
+        @if(auth()->user()->hasPermission('hotel.view') || auth()->user()->hasPermission('hotel.housekeeping'))
+        @php $receptionMenu = auth()->user()->hasPermission('hotel.view'); @endphp
+        <a href="{{ $receptionMenu ? route('hotel.reception') : route('hotel.housekeeping') }}" title="{{ $receptionMenu ? 'Réception Hébergement' : 'Ménage' }}"
+            class="nav-link-item {{ request()->routeIs('hotel.*') ? 'active' : '' }}">
+            <i class="bi bi-key"></i> <span class="nav-text">{{ $receptionMenu ? 'Réception' : 'Ménage' }}</span>
+        </a>
+        @endif
 
         {{-- CATALOGUE --}}
-        @if(in_array($role, ['admin','caissier']))
+        @if(auth()->user()->hasPermission('catalogue.manage'))
         <div class="sidebar-section">Catalogue</div>
         <a href="{{ route('categories.index') }}" title="Catégories"
             class="nav-link-item {{ request()->routeIs('categories.*') ? 'active' : '' }}">
@@ -498,6 +527,10 @@
             class="nav-link-item {{ request()->routeIs('produits.*') ? 'active' : '' }}">
             <i class="bi bi-bag"></i> <span class="nav-text">Produits</span>
         </a>
+        <a href="{{ route('packs.index') }}" title="Packs"
+            class="nav-link-item {{ request()->routeIs('packs.*') ? 'active' : '' }}">
+            <i class="bi bi-boxes"></i> <span class="nav-text">Packs</span>
+        </a>
         <a href="{{ route('clients.index') }}" title="Clients"
             class="nav-link-item {{ request()->routeIs('clients.*') ? 'active' : '' }}">
             <i class="bi bi-people"></i> <span class="nav-text">Clients</span>
@@ -505,34 +538,56 @@
         @endif
 
         {{-- GESTION --}}
-        @if(in_array($role, ['admin','caissier']))
+        @if(auth()->user()->hasPermission('stocks.manage') || auth()->user()->hasPermission('catalogue.manage'))
         <div class="sidebar-section">Gestion</div>
+        @if(auth()->user()->hasPermission('stocks.manage'))
         <a href="{{ route('stocks.index') }}" title="Stock"
             class="nav-link-item {{ request()->routeIs('stocks.*') ? 'active' : '' }}">
             <i class="bi bi-box-seam"></i> <span class="nav-text">Stock</span>
         </a>
+        @endif
+        @if(auth()->user()->hasPermission('catalogue.manage'))
         <a href="{{ route('depenses.index') }}" title="Dépenses"
             class="nav-link-item {{ request()->routeIs('depenses.*') ? 'active' : '' }}">
             <i class="bi bi-wallet2"></i> <span class="nav-text">Dépenses</span>
         </a>
+        @endif
          @endif
         {{-- ADMINISTRATION --}}
-        @if($role === 'admin')
+        @if(auth()->user()->hasPermission('reports.view') || auth()->user()->hasPermission('admin.users.manage') || auth()->user()->hasPermission('admin.roles.manage') || auth()->user()->hasPermission('admin.settings.manage'))
+        @if(auth()->user()->hasPermission('reports.view'))
         <a href="{{ route('rapports') }}" title="Rapports"
             class="nav-link-item {{ request()->routeIs('rapports') ? 'active' : '' }}">
             <i class="bi bi-bar-chart"></i> <span class="nav-text">Rapports</span>
         </a>
-
-
+        @endif
+        @if(auth()->user()->hasPermission('admin.users.manage') || auth()->user()->hasPermission('admin.roles.manage') || auth()->user()->hasPermission('admin.settings.manage'))
         <div class="sidebar-section">Administration</div>
+        @endif
+        @if(auth()->user()->hasPermission('admin.users.manage'))
         <a href="{{ route('admin.users.index') }}" title="Utilisateurs"
             class="nav-link-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
             <i class="bi bi-person-gear"></i> <span class="nav-text">Utilisateurs</span>
         </a>
+        @endif
+        @if(auth()->user()->hasPermission('admin.roles.manage'))
+        <a href="{{ route('admin.roles.index') }}" title="Rôles et permissions"
+            class="nav-link-item {{ request()->routeIs('admin.roles.*') ? 'active' : '' }}">
+            <i class="bi bi-shield-lock"></i> <span class="nav-text">Rôles et permissions</span>
+        </a>
+        @endif
+        @if(auth()->user()->hasPermission('admin.settings.manage'))
+        @if(auth()->user()->hasAnyRole(['admin']))
+        <a href="{{ route('admin.avis.index') }}" title="Avis clients"
+            class="nav-link-item {{ request()->routeIs('admin.avis.*') ? 'active' : '' }}">
+            <i class="bi bi-star-half"></i> <span class="nav-text">Avis clients</span>
+        </a>
+        @endif
         <a href="{{ route('admin.parametres.index') }}" title="Paramètres"
             class="nav-link-item {{ request()->routeIs('admin.parametres.*') ? 'active' : '' }}">
             <i class="bi bi-sliders"></i> <span class="nav-text">Paramètres</span>
         </a>
+        @endif
         @endif
 
     </div>{{-- fin sidebar-nav-area --}}
@@ -551,7 +606,7 @@
     {{-- Titre page --}}
     <div>
         <div class="topbar-title">@yield('page_title', 'Tableau de bord')</div>
-        <div class="topbar-breadcrumb">@yield('breadcrumb', 'RestoPro')</div>
+        <div class="topbar-breadcrumb">@yield('breadcrumb', 'OASIS LOUNGE BAR')</div>
     </div>
 
     <div class="ms-auto d-flex align-items-center gap-2">
@@ -612,8 +667,9 @@
                 </div>
 
                 {{-- Menu items --}}
-                @if(auth()->user()->hasRole('admin'))
+                @if(auth()->user()->hasPermission('admin.settings.manage'))
 
+                @if(auth()->user()->hasAnyRole(['admin']))<a class="dd-item" href="{{ route('admin.avis.index') }}"><i class="bi bi-star-half"></i> Avis clients</a>@endif
                 <a class="dd-item" href="{{ route('admin.parametres.index') }}">
                     <i class="bi bi-sliders"></i> Paramètres
                 </a>
@@ -736,7 +792,7 @@ function toggleUserDropdown() {
 function confirmLogout() {
     Swal.fire({
         title: 'Se déconnecter ?',
-        text: 'Vous allez quitter votre session RestoPro.',
+        text: 'Vous allez quitter votre session OASIS.',
         icon: 'question',
         showCancelButton: true,
         confirmButtonColor: '#212529',
@@ -784,6 +840,12 @@ let activeSoundNodes = [];
 let soundTimeout = null;
 
 function playNotifSound(type = 'default') {
+    const role = @json(auth()->user()->role->nom);
+    const permitted = type === 'cuisine' && role === 'cuisinier'
+        || type === 'caisse' && role === 'caissier'
+        || type === 'serveur' && role === 'serveur'
+        || type === 'commande_prete' && ['serveur', 'caissier'].includes(role);
+    if (!permitted) return;
     const ac = getAudioCtx();
     if (!ac) return;
     if (ac.state === 'suspended') ac.resume();
@@ -802,9 +864,9 @@ function playNotifSound(type = 'default') {
             { freq: 1047, start: 1.12, dur: 0.30, vol: 0.75, type: 'sine' },
         ],
         'cuisine': [
-            { freq: 880, start: 0.00, dur: 0.18, vol: 0.75, type: 'triangle' },
-            { freq: 660, start: 0.25, dur: 0.18, vol: 0.7, type: 'triangle' },
-            { freq: 980, start: 0.50, dur: 0.24, vol: 0.8, type: 'triangle' },
+            { freq: 587, start: 0.00, dur: 0.14, vol: 0.7, type: 'sine' },
+            { freq: 698, start: 0.16, dur: 0.14, vol: 0.7, type: 'sine' },
+            { freq: 784, start: 0.32, dur: 0.20, vol: 0.78, type: 'sine' },
         ],
         'serveur': [
             { freq: 740, start: 0.00, dur: 0.16, vol: 0.7, type: 'square' },
@@ -826,7 +888,8 @@ function playNotifSound(type = 'default') {
     const notes = patterns[type] ?? patterns['default'];
     const duration = Math.max(1.2, notes.reduce((sum, n) => sum + n.dur + 0.05, 0) * 3.2);
 
-    for (let repeat = 0; repeat < 3; repeat++) {
+    const repeatCount = type === 'serveur' ? 1 : 3;
+    for (let repeat = 0; repeat < repeatCount; repeat++) {
         notes.forEach(n => {
             const osc = ac.createOscillator();
             const gain = ac.createGain();
@@ -853,21 +916,32 @@ function playNotifSound(type = 'default') {
 
 const activeOrderAlerts = new Map();
 let orderAlertInterval = null;
+let serverVibrationInterval = null;
 let orderSpeechTimeout = null;
 
 function announceOrderAlert(alert = activeOrderAlerts.values().next().value) {
     if (!alert) return;
 
     playNotifSound(alert.type || 'default');
-    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+    if (alert.type === 'serveur') {
+        if (navigator.vibrate) navigator.vibrate([500, 250]);
+        return;
+    }
+
+    if (['cuisine', 'caisse'].includes(alert.type)
+        && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
         if (orderSpeechTimeout) clearTimeout(orderSpeechTimeout);
         window.speechSynthesis.cancel();
         orderSpeechTimeout = setTimeout(() => {
-            const speech = new SpeechSynthesisUtterance(alert.message);
+            const phrase = alert.type === 'cuisine'
+                ? 'Commande en attente, veuillez prendre la commande.'
+                : 'Commande prête, veuillez vérifier et valider.';
+            const speech = new SpeechSynthesisUtterance(phrase);
             speech.lang = 'fr-FR';
             speech.volume = 1;
             speech.rate = 0.9;
             speech.pitch = 1;
+            window.speechSynthesis.resume();
             window.speechSynthesis.speak(speech);
         }, 3000);
     }
@@ -882,7 +956,11 @@ window.orderAlarm = {
 
         if (activeOrderAlerts.size && !orderAlertInterval) {
             announceOrderAlert();
-            orderAlertInterval = setInterval(announceOrderAlert, 10000);
+            orderAlertInterval = setInterval(() => announceOrderAlert(), 10000);
+            if ([...activeOrderAlerts.values()].some(alert => alert.type === 'serveur') && navigator.vibrate) {
+                navigator.vibrate([500, 250]);
+                serverVibrationInterval = setInterval(() => navigator.vibrate([500, 250]), 1000);
+            }
         } else if (activeOrderAlerts.size) {
             const incomingAlert = alerts.find(alert => !previousKeys.has(alert.key));
             const firstAlert = activeOrderAlerts.values().next().value;
@@ -899,6 +977,9 @@ window.orderAlarm = {
             activeSoundNodes.forEach(node => { try { node.stop(); } catch (e) {} });
             activeSoundNodes = [];
             if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            if (serverVibrationInterval) clearInterval(serverVibrationInterval);
+            serverVibrationInterval = null;
+            if (navigator.vibrate) navigator.vibrate(0);
         }
     },
     resume() {
@@ -972,28 +1053,34 @@ function renderNotifs(data, silent = false) {
         if (!knownNotifIds.has(n.id)) {
             if (!silent) {
                 hasNew = true;
-                if (n.titre && n.titre.toLowerCase().includes('prête')) {
+                if (n.type === 'serveur') {
+                    soundType = 'serveur';
+                } else if (n.titre && n.titre.toLowerCase().includes('prête')) {
                     soundType = 'commande_prete';
                 } else if (n.type === 'cuisine' || n.titre?.toLowerCase().includes('commande')) {
                     soundType = 'cuisine';
                 } else if (n.type === 'caisse') {
                     soundType = 'caisse';
-                } else if (n.type === 'serveur') {
-                    soundType = 'serveur';
                 }
             }
             knownNotifIds.add(n.id);
         }
     });
 
-    if (hasNew) {
+    const currentRole = @json(auth()->user()->role->nom);
+    const maySound = ['cuisinier', 'caissier', 'serveur'].includes(currentRole);
+    const relevantSound = soundType === 'cuisine' && currentRole === 'cuisinier'
+        || soundType === 'caisse' && currentRole === 'caissier'
+        || soundType === 'serveur' && currentRole === 'serveur'
+        || soundType === 'commande_prete' && ['caissier', 'serveur'].includes(currentRole);
+    if (hasNew && maySound && relevantSound) {
         playNotifSound(soundType);
 
         // Notification navigateur
         if (typeof Notification !== 'undefined'
             && Notification.permission === 'granted') {
             const last = data.items[0];
-            new Notification('RestoPro — ' + last.titre, {
+            new Notification('OASIS — ' + last.titre, {
                 body: last.message,
                 icon: '/favicon.ico',
             });

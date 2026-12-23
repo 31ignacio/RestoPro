@@ -220,7 +220,7 @@
     {{-- Logo --}}
     <a href="{{ url('/') }}" class="brand">
         <div class="brand-icon">R</div>
-        <span class="brand-name">RestoPro</span>
+        <span class="brand-name">OASIS LOUNGE BAR</span>
     </a>
 
     {{-- Contenu --}}

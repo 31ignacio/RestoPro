@@ -59,6 +59,19 @@
                 </select>
             </div>
 
+            @if($sejours->isNotEmpty())
+            <div class="col-12">
+                <label class="cb-label"><i class="bi bi-key"></i> Imputer au séjour d’un client hébergé</label>
+                <select id="cmd_hotel_stay" class="form-select form-select-sm" onchange="toggleTable()">
+                    <option value="">Aucun — commande restaurant habituelle</option>
+                    @foreach($sejours as $sejour)
+                        <option value="{{ $sejour->id }}">Ch. {{ $sejour->room->numero }} · {{ $sejour->customer->nom }} · {{ $sejour->reference }}</option>
+                    @endforeach
+                </select>
+
+            </div>
+            @endif
+
             <div class="col-12" id="livreur-wrap" style="display:none">
                 <div class="row gx-2 gy-3">
 
@@ -128,6 +141,49 @@
     </div>
 </div>
 
+        @if($packs->isNotEmpty())
+        <div class="cb-card cb-packs-card">
+            <div class="cb-card-body">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <div class="fw-bold"><i class="bi bi-boxes me-2 text-warning"></i>Packs disponibles</div>
+                        <small class="text-muted">Choisissez un pack pour ajouter tous ses produits à la commande.</small>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    @foreach($packs as $pack)
+                    <div class="col-12 col-sm-6">
+                        <button type="button" class="pack-order-card w-100 text-start"
+                            onclick="ajouterPackAuPanier(
+                                {{ $pack->id }},
+                                @js($pack->nom),
+                                {{ \App\Montant::entierSuperieur($pack->prix) }},
+                                @js($pack->produits->map(fn ($produit) => [
+                                    'nom' => $produit->nom,
+                                    'quantite' => (float) $produit->pivot->quantite,
+                                ])->values())
+                            )">
+                            <span class="pack-order-head">
+                                <strong>{{ $pack->nom }}</strong>
+                                <b>{{ number_format(\App\Montant::entierSuperieur($pack->prix), 0, ',', ' ') }} F</b>
+                            </span>
+                            @if($pack->description)
+                                <small class="text-muted d-block mt-1">{{ $pack->description }}</small>
+                            @endif
+                            <span class="pack-order-products">
+                                @foreach($pack->produits as $produit)
+                                    {{ $produit->nom }} × {{ rtrim(rtrim(number_format((float) $produit->pivot->quantite, 2, '.', ''), '0'), '.') }}@if(!$loop->last), @endif
+                                @endforeach
+                            </span>
+                            <span class="pack-order-action"><i class="bi bi-plus-circle me-1"></i>Ajouter le pack</span>
+                        </button>
+                    </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+        @endif
+
         {{-- Recherche + filtre catégorie --}}
         <div class="cb-card cb-flex-none">
             <div class="cb-card-body cb-card-body-sm">
@@ -165,9 +221,9 @@
                 @foreach($produits as $catNom => $prods)
                     @foreach($prods as $p)
                     @php $stockMax = $p->gerer_stock ? (float) ($p->stock?->quantite ?? 0) : 999999; @endphp
-                    <div class="col-6 col-md-4 col-xl-3 prod-item"
+                    <div class="col-6 col-md-4 col-xl-3 prod-item" data-grillade="{{ \App\CategorieCommande::estPlatPrincipal($catNom) ? '1' : '0' }}" data-main-kind="{{ \App\CategorieCommande::estGrillades($catNom) ? 'grillade' : (\App\CategorieCommande::estPlatsAfricainsOuFrancais($catNom) ? 'plat' : '') }}" data-accompagnement="{{ \App\CategorieCommande::estAccompagnement($catNom) ? '1' : '0' }}"
                         data-cat="{{ Str::slug($catNom) }}"
-                        data-search="{{ strtolower($p->nom) }}" data-produit-id="{{ $p->id }}" data-stock-max="{{ $stockMax }}">
+                        data-search="{{ strtolower($p->nom.' '.($p->description ?? '')) }}" data-produit-id="{{ $p->id }}" data-stock-max="{{ $stockMax }}">
                         <div class="prod-card {{ $p->gerer_stock && $stockMax < 0.5 ? 'opacity-50' : '' }}"
                             onclick="ajouterAuPanier({{ $p->id }}, '{{ addslashes($p->nom) }}', {{ \App\Montant::entierSuperieur($p->prix) }})">
                             <div class="prod-card-img">
@@ -178,7 +234,8 @@
                             </div>
                             <div class="prod-card-body">
                                 <div class="prod-nom">{{ $p->nom }}</div>
-                                <div class="prod-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
+                                @if($p->description)<details class="prod-description" onclick="event.stopPropagation()"><summary><i class="bi bi-chevron-down"></i> Description</summary><div>{{ $p->description }}</div></details>@endif
+                                <div class="prod-prix" data-price-id="{{ $p->id }}" data-base-price="{{ \App\Montant::entierSuperieur($p->prix) }}">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
                                 @if($p->gerer_stock)<small class="text-muted">Stock : {{ $stockMax }}</small>@endif
                             </div>
                         </div>
@@ -193,6 +250,20 @@
                 </div>
             </div>
         </div>
+        @php $accompagnementsChoix = \App\AccompagnementGrillade::produitsAccompagnement(); @endphp
+        @if($accompagnementsChoix->isNotEmpty())
+        <div id="accompagnement-picker" class="pairing-picker" hidden>
+            <div class="pairing-title"><i class="bi bi-check2-circle"></i><div><strong>Choisissez vos accompagnements ou garnitures</strong><small>Plusieurs choix possibles, inclus avec votre plat principal.</small></div></div>
+            <div class="pairing-options">
+                @foreach($accompagnementsChoix as $accompagnement)
+                <button type="button" class="pairing-option" data-pair-id="{{ $accompagnement->id }}" data-pair-kind="{{ \App\CategorieCommande::estGarniture($accompagnement->categorie?->nom) ? 'plat' : 'grillade' }}" onclick="toggleAccompagnement({{ $accompagnement->id }}, @js($accompagnement->nom), {{ \App\Montant::entierSuperieur($accompagnement->prix) }}, this)">
+                    <span class="pairing-check"><i class="bi bi-plus"></i></span><span>{{ $accompagnement->nom }}</span><b>INCLUS</b>
+                </button>
+                @endforeach
+            </div>
+            <small id="pairing-required" class="pairing-required" hidden>Choisissez au moins un accompagnement ou une garniture avant de valider.</small>
+        </div>
+        @endif
     </div>
 
     {{-- ══ COLONNE DROITE : Panier ══ --}}
@@ -235,6 +306,7 @@
 
                 {{-- Totaux --}}
                 <div class="cb-totaux">
+                    <div class="cb-total-clarity" id="pairing-cart-note" hidden><span><i class="bi bi-check-circle-fill text-success me-1"></i>Accompagnements / garnitures inclus</span><strong>Seuls les plats principaux sont facturés</strong></div>
                     <div class="cb-total-row cb-total-muted">
                         <span>Sous-total</span>
                         <span id="display-sous-total">0 F</span>
@@ -377,11 +449,23 @@
 }
 .prod-card:hover .prod-card-overlay { opacity: 1; }
 .prod-card-body { padding: 9px 11px; }
+.prod-description { margin-top:4px;color:#687386;font-size:11px;line-height:1.4;overflow-wrap:anywhere; }
+.prod-description summary{display:flex;align-items:center;gap:4px;list-style:none;color:#9a593a;font-weight:700;cursor:pointer}.prod-description summary::-webkit-details-marker{display:none}
+.prod-description summary i{font-size:10px;transition:transform .16s}.prod-description[open] summary i{transform:rotate(180deg)}.prod-description div{white-space:pre-line;margin-top:5px}
 .prod-nom {
     font-size: 12.5px; font-weight: 700; color: var(--ink);
     line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .prod-prix { font-size: 13px; font-weight: 800; color: var(--gold); margin-top: 3px; }
+.pack-order-card{height:100%;padding:13px;border:1px solid #e8eaf0;border-radius:12px;background:#fff;cursor:pointer;transition:all .15s}
+.pack-order-card:hover{border-color:var(--gold);background:#fffaf0;transform:translateY(-1px);box-shadow:0 6px 16px rgba(201,169,110,.12)}
+.pack-order-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;color:var(--ink);font-size:13px}
+.pack-order-head b{white-space:nowrap;color:#a87919}
+.pack-order-products{display:block;margin-top:8px;color:#586174;font-size:11px;line-height:1.45}
+.pack-order-action{display:block;margin-top:8px;color:#198754;font-size:11px;font-weight:700}
+.pairing-picker{margin:16px 0;padding:16px;background:#fffaf0;border:1px solid #f1d99c;border-radius:16px;box-shadow:0 8px 22px rgba(117,82,18,.08)}
+.pairing-title{display:flex;align-items:center;gap:11px;margin-bottom:12px;color:#6b4e0a}.pairing-title>i{font-size:23px;color:#bd8a15}.pairing-title strong,.pairing-title small{display:block}.pairing-title small{font-size:12px;color:#7c6a3a;margin-top:2px}
+.pairing-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}.pairing-option{display:flex;align-items:center;gap:8px;text-align:left;padding:10px;border:1px solid #eadfbf;background:#fff;border-radius:11px;color:#34312a;font-size:13px;cursor:pointer}.pairing-option b{margin-left:auto;color:#198754;font-size:10px}.pairing-check{display:grid;place-items:center;width:22px;height:22px;border:1px solid #d8cfb7;border-radius:7px;color:#fff}.pairing-option.selected{border-color:#c99c32;background:#fff8e5}.pairing-option.selected .pairing-check{background:#b58313;border-color:#b58313}.pairing-required{display:block;color:#a43b2b;margin-top:10px}
 
 /* ── ÉTAT VIDE générique ── */
 .cb-empty {
@@ -457,9 +541,14 @@
 }
 .panier-item-nom {
     font-size: 13px; font-weight: 700; color: var(--ink);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    white-space: normal; overflow-wrap: anywhere; line-height: 1.35;
 }
 .panier-item-prix { font-size: 12.5px; color: var(--gold); font-weight: 800; }
+.panier-item-inclus{display:inline-flex;align-items:center;gap:4px;margin-top:3px;padding:2px 7px;border-radius:20px;background:#e8f7ee;color:#187344;font-size:10px;font-weight:800;letter-spacing:.02em}
+.panier-item-type{display:inline-flex;align-items:center;margin:4px 0 0;padding:2px 7px;border-radius:20px;background:#eef1f6;color:#5c6472;font-size:10px;font-weight:700}
+.panier-item-ligne{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.panier-item-montant{flex-shrink:0;font-size:12px;font-weight:800;color:#303746;font-variant-numeric:tabular-nums}
+.cb-total-clarity{display:flex;align-items:center;justify-content:space-between;margin:0 16px 8px;padding:9px 11px;border-radius:10px;background:#f7f8fa;color:#4b5563;font-size:11px}
 .panier-item-prix .unit { font-weight: 500; color: var(--muted); font-size: 11px; }
 
 .qty-btn {
@@ -600,7 +689,32 @@
 
 <script>
 // ── ÉTAT ─────────────────────────────────────────────
-let panier = {}; // { id: { id, nom, prix, quantite, notes } }
+let panier = {}; // { id: { id, nom, basePrix, prix, quantite, notes } }
+const GRILLADE_IDS = new Set([...document.querySelectorAll('.prod-item[data-grillade="1"]')].map(el => String(el.dataset.produitId)));
+const ACCOMP_IDS = new Set([...document.querySelectorAll('.prod-item[data-accompagnement="1"]')].map(el => String(el.dataset.produitId)));
+const MAIN_KIND_BY_ID = new Map([...document.querySelectorAll('.prod-item[data-main-kind]')].map(el => [String(el.dataset.produitId), el.dataset.mainKind]));
+const SIDE_KIND_BY_ID = new Map([...document.querySelectorAll('[data-pair-id]')].map(el => [el.dataset.pairId, el.dataset.pairKind]));
+
+function produitIdsPanier() {
+    return Object.keys(panier).filter(id => panier[id].kind !== 'pack');
+}
+
+function escapeCartHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;',
+    })[character]);
+}
+
+function accompagnementsComplets() {
+    const ids = produitIdsPanier();
+    const kinds = new Set(ids.filter(id => GRILLADE_IDS.has(String(id)) && panier[id].quantite > 0).map(id => MAIN_KIND_BY_ID.get(String(id))));
+    return [...kinds].every(kind => ids.some(id => ACCOMP_IDS.has(String(id)) && SIDE_KIND_BY_ID.get(String(id)) === kind));
+}
+
+function optionIncluseAvecPlat(id) {
+    const kind = SIDE_KIND_BY_ID.get(String(id));
+    return !!kind && produitIdsPanier().some(mainId => GRILLADE_IDS.has(String(mainId)) && MAIN_KIND_BY_ID.get(String(mainId)) === kind && panier[mainId].quantite > 0);
+}
 
 function montantEntier(value) {
     const montant = Number(value) || 0;
@@ -642,9 +756,10 @@ function toggleTable() {
     const type = document.getElementById('cmd_type').value;
     const wrap = document.getElementById('table-wrap');
     const livreurWrap = document.getElementById('livreur-wrap');
-    wrap.style.display = type === 'sur_place' ? '' : 'none';
+    const hotelStay = document.getElementById('cmd_hotel_stay')?.value;
+    wrap.style.display = type === 'sur_place' && !hotelStay ? '' : 'none';
     livreurWrap.style.display = type === 'livraison' ? '' : 'none';
-    if (type !== 'sur_place') {
+    if (type !== 'sur_place' || hotelStay) {
         $('#cmd_table').val(null).trigger('change');
     }
     if (type !== 'livraison') {
@@ -658,7 +773,7 @@ function toggleTable() {
 function showCat(cat) {
     let visible = 0;
     document.querySelectorAll('.prod-item').forEach(el => {
-        const match = (cat === 'tous' || el.dataset.cat === cat);
+        const match = (cat === 'tous' || el.dataset.cat === cat) && el.dataset.accompagnement !== '1';
         el.style.display = match ? '' : 'none';
         if (match) visible++;
     });
@@ -670,7 +785,7 @@ function filterProduits(q) {
     const v = q.toLowerCase().trim();
     let visible = 0;
     document.querySelectorAll('.prod-item').forEach(el => {
-        const match = !v || el.dataset.search.includes(v);
+        const match = (!v || el.dataset.search.includes(v)) && el.dataset.accompagnement !== '1';
         el.style.display = match ? '' : 'none';
         if (match) visible++;
     });
@@ -683,6 +798,7 @@ function filterProduits(q) {
 
 // ── PANIER : AJOUTER ──────────────────────────────────
 function ajouterAuPanier(id, nom, prix) {
+    const grilladeAvant = produitIdsPanier().some(productId => GRILLADE_IDS.has(String(productId)) && panier[productId].quantite > 0);
     const card = document.querySelector(`.prod-item[data-produit-id="${id}"]`);
     const max = parseFloat(card?.dataset.stockMax ?? 999999);
     if (max < 0.5 || (panier[id]?.quantite ?? 0) + 1 > max) {
@@ -692,12 +808,38 @@ function ajouterAuPanier(id, nom, prix) {
     if (panier[id]) {
         panier[id].quantite++;
     } else {
-        panier[id] = { id, nom, prix: parseFloat(prix), quantite: 1, notes: '', max };
+        panier[id] = { id, nom, basePrix: parseFloat(prix), prix: parseFloat(prix), quantite: 1, notes: '', max };
     }
+    synchroniserAccompagnements();
     renderPanier();
+    if (!grilladeAvant && GRILLADE_IDS.has(String(id))) document.getElementById('accompagnement-picker')?.scrollIntoView({behavior:'smooth',block:'center'});
 
     const cardBody = card?.querySelector('.prod-card');
     if (cardBody) { cardBody.style.transform = 'scale(0.95)'; setTimeout(() => { cardBody.style.transform = ''; }, 150); }
+}
+
+function ajouterPackAuPanier(id, nom, prix, composants) {
+    const key = `pack-${id}`;
+    if (panier[key]) {
+        if (panier[key].quantite >= 99) {
+            toastr.warning('La quantité maximale pour un pack est de 99.');
+            return;
+        }
+        panier[key].quantite++;
+    } else {
+        panier[key] = {
+            id,
+            kind: 'pack',
+            nom,
+            basePrix: Number(prix),
+            prix: Number(prix),
+            quantite: 1,
+            notes: '',
+            max: 99,
+            composants,
+        };
+    }
+    renderPanier();
 }
 
 // ── PANIER : CHANGER QUANTITÉ ─────────────────────────
@@ -705,11 +847,50 @@ function changerQuantite(id, delta) {
     id = String(id);
     if (!panier[id]) return;
     const nouvelle = Math.round((panier[id].quantite + delta) * 2) / 2;
+    if (panier[id].kind === 'pack' && !Number.isInteger(nouvelle)) return;
     if (nouvelle > panier[id].max) { toastr.warning(`Stock disponible : ${panier[id].max}.`); return; }
     panier[id].quantite = nouvelle;
     if (panier[id].quantite <= 0) {
         delete panier[id];
     }
+    synchroniserAccompagnements();
+    renderPanier();
+}
+
+function synchroniserAccompagnements() {
+    const ids = produitIdsPanier();
+    const hasGrillade = ids.some(id => GRILLADE_IDS.has(String(id)) && panier[id].quantite > 0);
+    ids.forEach(id => {
+        const item = panier[id];
+        item.prix = ACCOMP_IDS.has(String(item.id)) && optionIncluseAvecPlat(item.id) ? 0 : item.basePrix;
+    });
+    document.querySelectorAll('[data-price-id]').forEach(el => {
+        el.textContent = ACCOMP_IDS.has(String(el.dataset.priceId)) && optionIncluseAvecPlat(el.dataset.priceId)
+            ? 'Inclus avec le plat principal' : `${Number(el.dataset.basePrice).toLocaleString('fr')} F`;
+    });
+    const picker = document.getElementById('accompagnement-picker');
+    if (picker) {
+        picker.hidden = !hasGrillade;
+        const kinds = new Set(ids.filter(id => GRILLADE_IDS.has(String(id)) && panier[id].quantite > 0).map(id => MAIN_KIND_BY_ID.get(String(id))));
+        picker.querySelectorAll('[data-pair-id]').forEach(button => {
+            button.hidden = !kinds.has(button.dataset.pairKind);
+            const selected = !!panier[button.dataset.pairId];
+            button.classList.toggle('selected', selected);
+            button.querySelector('.pairing-check').innerHTML = selected ? '<i class="bi bi-check-lg"></i>' : '<i class="bi bi-plus"></i>';
+        });
+    }
+    const pairingNote = document.getElementById('pairing-required');
+    if (pairingNote) pairingNote.hidden = accompagnementsComplets();
+    const cartNote = document.getElementById('pairing-cart-note');
+    if (cartNote) cartNote.hidden = !(hasGrillade && ids.some(id => ACCOMP_IDS.has(String(id))));
+    showCat(document.getElementById('filter-categorie').value);
+}
+
+function toggleAccompagnement(id, nom, prix) {
+    id = String(id);
+    if (panier[id]) delete panier[id];
+    else panier[id] = {id, nom, basePrix: Number(prix), prix: 0, quantite: 1, notes: '', max: 999999};
+    synchroniserAccompagnements();
     renderPanier();
 }
 
@@ -753,6 +934,7 @@ function viderPanier() {
 
 // ── PANIER : RENDER ───────────────────────────────────
 function renderPanier() {
+    synchroniserAccompagnements();
     const list  = document.getElementById('panier-list');
     const count = document.getElementById('panier-count');
     const btnEnvoyer = document.getElementById('btn-envoyer');
@@ -774,25 +956,61 @@ function renderPanier() {
 
     const itemsHtml = ids.map(id => {
         const item = panier[id];
+        if (item.kind === 'pack') {
+            const sous = montantEntier(item.prix * item.quantite).toLocaleString('fr');
+            const composition = item.composants.map(composant =>
+                `${escapeCartHtml(composant.nom)} × ${composant.quantite}`
+            ).join(', ');
+            return `
+            <div class="panier-item" id="pitem-${id}">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="flex-grow-1 overflow-hidden">
+                        <div class="panier-item-ligne">
+                            <div class="panier-item-nom">${escapeCartHtml(item.nom)}</div>
+                            <strong class="panier-item-montant">${sous} F</strong>
+                        </div>
+                        <span class="panier-item-type">Pack</span>
+                        <div class="panier-item-prix">${item.prix.toLocaleString('fr')} F × ${item.quantite}</div>
+                        <small class="d-block text-muted mt-1">Contenu : ${composition}</small>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button class="qty-btn" onclick="changerQuantite('${id}', -1)" title="Diminuer">−</button>
+                        <div class="qty-display">${item.quantite}</div>
+                        <button class="qty-btn" onclick="changerQuantite('${id}', 1)" title="Augmenter">+</button>
+                        <button class="qty-btn ms-1" style="border-color:#f8d7da;color:#dc3545"
+                            onclick="retirerItem('${id}')" title="Retirer le pack">
+                            <i class="bi bi-x" style="font-size:14px"></i>
+                        </button>
+                    </div>
+                </div>
+                <input type="text" class="form-control form-control-sm mt-2"
+                    style="font-size:12px;border-color:#e8e8ed"
+                    placeholder="Note pour les produits de ce pack"
+                    value="${escapeCartHtml(item.notes)}"
+                    oninput="panier['${id}'].notes = this.value">
+            </div>`;
+        }
+        const estAccompagnement = ACCOMP_IDS.has(String(id));
+        const accompagnementInclus = estAccompagnement && optionIncluseAvecPlat(id);
         const sous = montantEntier(item.prix * item.quantite).toLocaleString('fr');
         const unit = item.prix.toLocaleString('fr');
         return `
         <div class="panier-item" id="pitem-${id}">
             <div class="d-flex align-items-center gap-2">
                 <div class="flex-grow-1 overflow-hidden">
-                    <div class="panier-item-nom">${item.nom}</div>
-                    <div class="panier-item-prix">
-                        ${sous} F
-                        <span class="unit">(${unit} × ${item.quantite})</span>
-                    </div>
+                    <div class="panier-item-ligne"><div class="panier-item-nom">${item.nom}</div>${accompagnementInclus ? '' : `<strong class="panier-item-montant">${sous} F</strong>`}</div>
+                    <span class="panier-item-type">${estAccompagnement ? 'Accompagnement / garniture' : (GRILLADE_IDS.has(String(id)) ? 'Plat principal' : 'Produit')}</span>
+                    ${accompagnementInclus ? '<span class="panier-item-inclus"><i class="bi bi-check-circle-fill"></i> Inclus avec le plat principal</span>' : `<div class="panier-item-prix">
+                        ${unit} F × ${item.quantite}
+                    </div>`}
                 </div>
                 <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                    <button class="qty-btn" onclick="changerQuantite(${id}, -0.5)" title="Diminuer">−</button>
+                    <button class="qty-btn" onclick="changerQuantite('${id}', -0.5)" title="Diminuer">−</button>
                     <div class="qty-display">${item.quantite}</div>
-                    <button class="qty-btn" onclick="changerQuantite(${id}, 0.5)" title="Augmenter">+</button>
+                    <button class="qty-btn" onclick="changerQuantite('${id}', 0.5)" title="Augmenter">+</button>
                     <button class="qty-btn ms-1"
                         style="border-color:#f8d7da;color:#dc3545"
-                        onclick="retirerItem(${id})"
+                        onclick="retirerItem('${id}')"
                         title="Retirer">
                         <i class="bi bi-x" style="font-size:14px"></i>
                     </button>
@@ -844,8 +1062,15 @@ function recalculerTotal() {
 
 // ── ENVOYER COMMANDE ──────────────────────────────────
 function envoyerCommande() {
-    const ids = Object.keys(panier);
-    if (ids.length === 0) {
+    const productIds = produitIdsPanier();
+    const packIds = Object.keys(panier).filter(id => panier[id].kind === 'pack');
+    const grilladeAuPanier = productIds.some(id => GRILLADE_IDS.has(String(id)) && panier[id].quantite > 0);
+    if (grilladeAuPanier && !accompagnementsComplets()) {
+        const required = document.getElementById('pairing-required');
+        if (required) { required.hidden = false; document.getElementById('accompagnement-picker')?.scrollIntoView({behavior:'smooth',block:'center'}); }
+        return;
+    }
+    if (productIds.length === 0 && packIds.length === 0) {
         toastr.warning('Le panier est vide.');
         return;
     }
@@ -853,13 +1078,14 @@ function envoyerCommande() {
     const type       = document.getElementById('cmd_type').value;
     const tableId    = $('#cmd_table').val();
     const clientId   = $('#cmd_client').val();
+    const hotelStayId = document.getElementById('cmd_hotel_stay')?.value || null;
     const cuisinierId = $('#cmd_cuisinier').val();
     const livreurId  = $('#cmd_livreur').val();
     const fraisLivraison = type === 'livraison'
         ? montantEntier(document.getElementById('cmd_frais_livraison').value)
         : 0;
 
-    if (type === 'sur_place' && !tableId) {
+    if (type === 'sur_place' && !tableId && !hotelStayId) {
         toastr.warning('Veuillez sélectionner une table.');
         return;
     }
@@ -868,15 +1094,21 @@ function envoyerCommande() {
         type,
         table_id:     tableId  || null,
         client_id:    clientId || null,
+        hotel_stay_id: hotelStayId,
         cuisinier_id: cuisinierId || null,
         livreur_id:   livreurId || null,
         frais_livraison: fraisLivraison,
         notes:        document.getElementById('cmd_notes').value.trim(),
-        items: ids.map(id => ({
+        ...(productIds.length ? { items: productIds.map(id => ({
             produit_id: parseInt(id),
             quantite:   panier[id].quantite,
             notes:      panier[id].notes,
-        })),
+        })) } : {}),
+        ...(packIds.length ? { packs: packIds.map(id => ({
+            pack_id: panier[id].id,
+            quantite: panier[id].quantite,
+            notes: panier[id].notes,
+        })) } : {}),
     };
 
     const btnTxt  = document.getElementById('btn-envoyer-txt');

@@ -5,195 +5,259 @@
 
 @section('content')
 
-{{-- ALERTES --}}
-@if($alertes > 0)
-<div class="alert alert-warning d-flex align-items-center gap-2 mb-4" role="alert">
-    <i class="bi bi-exclamation-triangle-fill fs-5"></i>
-    <div>
-        <strong>{{ $alertes }} produit(s)</strong> en dessous du seuil d'alerte.
-        <a href="#" onclick="return filtrerAlertes()" class="alert-link ms-2">Voir uniquement les alertes →</a>
-    </div>
-</div>
-@endif
+@php
+    $epuises     = $stocks->filter(fn($s) => $s->quantite <= 0)->count();
+    $showHistory = request()->hasAny(['debut', 'fin', 'type', 'produit_id', 'mouvements_page']);
+@endphp
 
-<div class="d-flex align-items-center justify-content-between mb-4 stock-header">
-    <div>
-        <h5 class="mb-0 fw-bold">Stock</h5>
-        <small class="text-muted">{{ $stocks->count() }} produit(s) suivis</small>
+<div class="stk">
+
+    {{-- EN-TÊTE --}}
+    <div class="stk-head">
+        <p class="stk-sub">{{ $stocks->count() }} produit(s) suivi(s)</p>
+        <div class="stk-head-actions">
+            <button class="stk-btn stk-btn-in" onclick="openMouvementModal('entree')">
+                <i class="bi bi-plus-lg"></i> Entrée
+            </button>
+            <button class="stk-btn stk-btn-out" onclick="openMouvementModal('sortie')">
+                <i class="bi bi-dash-lg"></i> Sortie
+            </button>
+        </div>
     </div>
-    <div class="d-flex gap-2">
-        <button class="btn btn-outline-success" onclick="openMouvementModal('entree')">
-            <i class="bi bi-box-arrow-in-down me-1"></i>Entrée stock
+
+    {{-- ALERTE --}}
+    @if($alertes > 0)
+    <div class="stk-alert" id="alert-banner">
+        <i class="bi bi-exclamation-circle-fill"></i>
+        <span><strong>{{ $alertes }} produit(s)</strong> sous le seuil d'alerte.</span>
+        <a href="#" id="alert-filter-btn" onclick="return filtrerAlertes()">Afficher uniquement ces produits</a>
+    </div>
+    @endif
+
+    {{-- CHIFFRES CLÉS --}}
+    <div class="stk-stats">
+        <div class="stk-stat">
+            <small>Produits suivis</small>
+            <strong>{{ $stocks->count() }}</strong>
+        </div>
+        <div class="stk-stat is-warn">
+            <small>Sous le seuil</small>
+            <strong>{{ $alertes }}</strong>
+        </div>
+        <div class="stk-stat is-danger">
+            <small>Épuisés</small>
+            <strong>{{ $epuises }}</strong>
+        </div>
+        <div class="stk-stat">
+            <small>Mouvements</small>
+            <strong>{{ $mouvements->total() }}</strong>
+        </div>
+    </div>
+
+    {{-- ONGLETS --}}
+    <div class="stk-tabs" role="tablist">
+        <button type="button" class="stk-tab {{ $showHistory ? '' : 'active' }}" onclick="changerVueStock('stock')">
+            Stock actuel
         </button>
-        <button class="btn btn-outline-danger" onclick="openMouvementModal('sortie')">
-            <i class="bi bi-box-arrow-up me-1"></i>Sortie stock
+        <button type="button" class="stk-tab {{ $showHistory ? 'active' : '' }}" onclick="changerVueStock('history')">
+            Historique
         </button>
     </div>
-</div>
 
-<div class="stock-stats">
-    <div class="stock-stat"><span class="stock-stat-icon violet"><i class="bi bi-boxes"></i></span><div><small>Produits suivis</small><strong>{{ $stocks->count() }}</strong></div></div>
-    <div class="stock-stat"><span class="stock-stat-icon amber"><i class="bi bi-exclamation-triangle"></i></span><div><small>Sous le seuil</small><strong>{{ $alertes }}</strong></div></div>
-    <div class="stock-stat"><span class="stock-stat-icon rose"><i class="bi bi-box2-heart"></i></span><div><small>Épuisés</small><strong>{{ $stocks->filter(fn($s) => $s->quantite <= 0)->count() }}</strong></div></div>
-    <div class="stock-stat"><span class="stock-stat-icon blue"><i class="bi bi-arrow-left-right"></i></span><div><small>Mouvements</small><strong>{{ $mouvements->total() }}</strong></div></div>
-</div>
+    {{-- STOCK ACTUEL --}}
+    <div class="stk-card {{ $showHistory ? 'd-none' : '' }}" id="stock-panel">
+        <div class="stk-toolbar">
+            <label class="stk-search">
+                <i class="bi bi-search"></i>
+                <input id="stock-search" type="search" placeholder="Rechercher un produit ou une catégorie" oninput="filtrerStocks()">
+            </label>
+            <span class="stk-count"><b id="stock-visible-count">{{ $stocks->count() }}</b> produits</span>
+        </div>
 
-@php $showHistory = request()->hasAny(['debut', 'fin', 'type', 'produit_id', 'mouvements_page']); @endphp
-<div class="stock-tabs" role="tablist">
-    <button type="button" class="stock-tab {{ $showHistory ? '' : 'active' }}" onclick="changerVueStock('stock')"><i class="bi bi-grid me-2"></i>Stock actuel <span>{{ $stocks->count() }}</span></button>
-    <button type="button" class="stock-tab {{ $showHistory ? 'active' : '' }}" onclick="changerVueStock('history')"><i class="bi bi-clock-history me-2"></i>Historique <span>{{ $mouvements->total() }}</span></button>
-</div>
-
-<div class="card stock-panel {{ $showHistory ? 'd-none' : '' }}" id="stock-panel">
-    <div class="card-body p-0">
-        <div class="stock-toolbar"><div class="stock-search"><i class="bi bi-search"></i><input id="stock-search" type="search" placeholder="Rechercher un produit ou une catégorie…" oninput="filtrerStocks()"></div><span class="text-muted small"><b id="stock-visible-count">{{ $stocks->count() }}</b> produits</span></div>
-        <table class="table table-hover mb-0 stock-table" id="stock-table">
-            <thead>
-                <tr>
-                    <th class="ps-4">Produit</th>
-                    <th>Catégorie</th>
-                    <th>Quantité</th>
-                    <th>Seuil alerte</th>
-                    <th>Niveau</th>
-                    <th>Unité</th>
-                    <th class="text-end pe-4">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
+        <div class="table-responsive">
+            <table class="stk-table" id="stock-table">
+                <thead>
+                    <tr>
+                        <th>Produit</th>
+                        <th>Quantité</th>
+                        <th>Seuil d'alerte</th>
+                        <th>Niveau</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
                 @forelse($stocks as $s)
-                @php
-                    $pct    = $s->seuil_alerte > 0
-                        ? min(100, round($s->quantite / ($s->seuil_alerte * 3) * 100))
-                        : 100;
-                    $color  = $s->isEnAlerte()
-                        ? ($s->quantite <= 0 ? 'danger' : 'warning')
-                        : ($pct < 60 ? 'info' : 'success');
-                @endphp
-                <tr id="stock-row-{{ $s->id }}" class="stock-row {{ $s->isEnAlerte() ? 'table-warning' : '' }}" data-search="{{ strtolower($s->produit->nom.' '.$s->produit->categorie->nom) }}">
-                    <td class="ps-4">
-                        <div class="fw-bold">{{ $s->produit->nom }}</div>
-                        @if($s->isEnAlerte())
-                            <small class="text-danger">
-                                <i class="bi bi-exclamation-triangle me-1"></i>Stock faible
-                            </small>
-                        @endif
-                    </td>
-                    <td>
-                        <span class="badge rounded-pill"
-                            style="background:{{ $s->produit->categorie->couleur }}20;color:{{ $s->produit->categorie->couleur }}">
-                            {{ $s->produit->categorie->nom }}
-                        </span>
-                    </td>
-                    <td>
-                        <span class="fw-bold fs-5 {{ $s->isEnAlerte() ? 'text-danger' : 'text-dark' }}"
-                            id="qty-{{ $s->id }}">
-                            {{ $s->quantite }}
-                        </span>
-                        <span class="text-muted ms-1" style="font-size:12px">{{ $s->unite }}</span>
-                    </td>
-                    <td class="text-muted">{{ $s->seuil_alerte }} {{ $s->unite }}</td>
-                    <td style="width:140px">
-                        <div class="progress" style="height:6px;border-radius:3px">
-                            <div class="progress-bar bg-{{ $color }}"
-                                style="width:{{ $pct }}%;border-radius:3px"></div>
-                        </div>
-                        <small class="text-muted">{{ $pct }}%</small>
-                    </td>
-                    <td style="font-size:12px;color:#9299a8">{{ $s->unite }}</td>
-                    <td class="text-end pe-4">
-                        <button class="btn btn-sm btn-outline-success me-1"
-                            onclick="quickEntree({{ $s->produit_id }})">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                        <button class="btn btn-sm btn-outline-secondary me-1"
-                            onclick="showHistorique({{ $s->id }})">
-                            <i class="bi bi-clock-history"></i>
-                        </button>
-                        <button class="btn btn-sm btn-outline-dark"
-                            onclick="openSeuilModal({{ $s->id }}, {{ $s->seuil_alerte }}, '{{ $s->unite }}')">
-                            <i class="bi bi-sliders"></i>
-                        </button>
-                    </td>
-                </tr>
+                    @php
+                        $alerte = $s->isEnAlerte();
+                        $etat   = $s->quantite <= 0 ? 'empty' : ($alerte ? 'low' : 'ok');
+                        $pct    = $s->seuil_alerte > 0
+                            ? min(100, max(0, round($s->quantite / ($s->seuil_alerte * 3) * 100)))
+                            : 100;
+                        $label  = ['empty' => 'Épuisé', 'low' => 'Stock faible', 'ok' => 'Correct'][$etat];
+                    @endphp
+                    <tr id="stock-row-{{ $s->id }}" class="stock-row"
+                        data-alerte="{{ $alerte ? 1 : 0 }}" data-etat="{{ $etat }}"
+                        data-search="{{ strtolower($s->produit->nom.' '.$s->produit->categorie->nom) }}">
+                        <td>
+                            <div class="stk-product">{{ $s->produit->nom }}</div>
+                            <div class="stk-cat">
+                                <i class="stk-dot" style="background:{{ $s->produit->categorie->couleur }}"></i>
+                                {{ $s->produit->categorie->nom }}
+                            </div>
+                        </td>
+                        <td>
+                            <span class="stk-qty is-{{ $etat }}" id="qty-{{ $s->id }}">{{ $s->quantite }}</span>
+                            <span class="stk-unit">{{ $s->unite }}</span>
+                        </td>
+                        <td class="stk-muted">{{ $s->seuil_alerte }} {{ $s->unite }}</td>
+                        <td>
+                            <div class="stk-level">
+                                <div class="stk-bar"><span class="is-{{ $etat }}" style="width:{{ $pct }}%"></span></div>
+                                <span class="stk-chip is-{{ $etat }}">{{ $label }}</span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="stk-row-actions">
+                                <button class="stk-icon is-in" title="Ajouter une entrée" aria-label="Ajouter une entrée"
+                                    onclick="quickEntree({{ $s->produit_id }})"><i class="bi bi-plus-lg"></i></button>
+                                <button class="stk-icon" title="Voir l'historique" aria-label="Voir l'historique"
+                                    onclick="showHistorique({{ $s->id }})"><i class="bi bi-clock-history"></i></button>
+                                <button class="stk-icon" title="Modifier le seuil" aria-label="Modifier le seuil"
+                                    data-id="{{ $s->id }}" data-seuil="{{ $s->seuil_alerte }}" data-unite="{{ $s->unite }}"
+                                    onclick="openSeuilModal(this)"><i class="bi bi-sliders"></i></button>
+                            </div>
+                        </td>
+                    </tr>
                 @empty
-                <tr>
-                    <td colspan="7" class="text-center py-5 text-muted">
-                        <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-25"></i>
-                        Aucun produit suivi en stock.<br>
-                        <small>Activez "Gérer le stock" sur un produit pour le voir ici.</small>
-                    </td>
-                </tr>
+                    <tr>
+                        <td colspan="5">
+                            <div class="stk-empty">
+                                <i class="bi bi-box-seam"></i>
+                                <strong>Aucun produit suivi</strong>
+                                <span>Activez « Gérer le stock » sur un produit pour le voir ici.</span>
+                            </div>
+                        </td>
+                    </tr>
                 @endforelse
                 @if($stocks->isNotEmpty())
-                <tr id="stock-no-match" class="d-none"><td colspan="7" class="text-center py-4 text-muted">Aucun produit ne correspond à ces filtres.</td></tr>
+                    <tr id="stock-no-match" class="d-none">
+                        <td colspan="5"><div class="stk-empty compact"><span>Aucun produit ne correspond à votre recherche.</span></div></td>
+                    </tr>
                 @endif
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+        </div>
     </div>
-</div>
 
-<div class="card border-0 shadow-sm mt-4 stock-panel {{ $showHistory ? '' : 'd-none' }}" id="history-panel">
-    <div class="card-header bg-white border-0 pt-4 px-4">
-        <h5 class="fw-bold mb-3">Historique des entrées et sorties</h5>
-        <form method="GET" action="{{ route('stocks.index') }}" class="row g-2 align-items-end mb-2 history-filters">
-            <div class="col-md-2"><label class="form-label small">Du</label><input class="form-control" type="date" name="debut" value="{{ request('debut') }}"></div>
-            <div class="col-md-2"><label class="form-label small">Au</label><input class="form-control" type="date" name="fin" value="{{ request('fin') }}"></div>
-            <div class="col-md-3"><label class="form-label small">Produit</label><select class="form-select" name="produit_id"><option value="">Tous les produits</option>@foreach($produitsSuivis as $produit)<option value="{{ $produit->id }}" @selected(request('produit_id') == $produit->id)>{{ $produit->nom }}</option>@endforeach</select></div>
-            <div class="col-md-2"><label class="form-label small">Type</label><select class="form-select" name="type"><option value="">Tous</option><option value="entree" @selected(request('type')==='entree')>Entrée</option><option value="sortie" @selected(request('type')==='sortie')>Sortie</option><option value="ajustement" @selected(request('type')==='ajustement')>Ajustement</option></select></div>
-            <div class="col-md-3 d-flex gap-2"><button class="btn btn-dark">Filtrer</button><a href="{{ route('stocks.index') }}" class="btn btn-light">Réinitialiser</a></div>
+    {{-- HISTORIQUE --}}
+    <div class="stk-card {{ $showHistory ? '' : 'd-none' }}" id="history-panel">
+        <form method="GET" action="{{ route('stocks.index') }}" class="stk-filters">
+            <div>
+                <label>Du</label>
+                <input class="form-control" type="date" name="debut" value="{{ request('debut') }}">
+            </div>
+            <div>
+                <label>Au</label>
+                <input class="form-control" type="date" name="fin" value="{{ request('fin') }}">
+            </div>
+            <div>
+                <label>Produit</label>
+                <select class="form-select" name="produit_id">
+                    <option value="">Tous les produits</option>
+                    @foreach($produitsSuivis as $produit)
+                        <option value="{{ $produit->id }}" @selected(request('produit_id') == $produit->id)>{{ $produit->nom }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label>Type</label>
+                <select class="form-select" name="type">
+                    <option value="">Tous</option>
+                    <option value="entree" @selected(request('type') === 'entree')>Entrée</option>
+                    <option value="sortie" @selected(request('type') === 'sortie')>Sortie</option>
+                    <option value="ajustement" @selected(request('type') === 'ajustement')>Ajustement</option>
+                </select>
+            </div>
+            <div class="stk-filters-actions">
+                <button class="stk-btn stk-btn-primary">Filtrer</button>
+                <a href="{{ route('stocks.index') }}" class="stk-btn stk-btn-ghost">Réinitialiser</a>
+            </div>
         </form>
+
+        <div class="table-responsive">
+            <table class="stk-table stk-history">
+                <thead>
+                    <tr>
+                        <th>Date</th><th>Produit</th><th>Type</th><th>Quantité</th>
+                        <th>Avant → Après</th><th>Motif</th><th>Utilisateur</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @forelse($mouvements as $m)
+                    <tr>
+                        <td>
+                            <div>{{ $m->created_at->format('d/m/Y') }}</div>
+                            <div class="stk-time">{{ $m->created_at->format('H:i') }}</div>
+                        </td>
+                        <td class="stk-product">{{ $m->stock->produit->nom }}</td>
+                        <td><span class="stk-chip is-{{ $m->type }}">{{ ucfirst($m->type) }}</span></td>
+                        <td class="stk-move {{ $m->type }}">
+                            {{ $m->type === 'entree' ? '+' : ($m->type === 'sortie' ? '−' : '') }}{{ $m->quantite }} {{ $m->stock->unite }}
+                        </td>
+                        <td class="stk-muted">{{ $m->quantite_avant }} → {{ $m->quantite_apres }}</td>
+                        <td class="stk-muted stk-reason">{{ $m->motif ?: '—' }}</td>
+                        <td class="stk-muted">{{ $m->user->name ?? '—' }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7"><div class="stk-empty compact"><span>Aucun mouvement pour ces filtres.</span></div></td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="stk-pagination">{{ $mouvements->withQueryString()->links() }}</div>
     </div>
-    <div class="table-responsive"><table class="table table-hover mb-0 stock-table history-table">
-        <thead><tr><th class="ps-4">Date</th><th>Produit</th><th>Type</th><th>Quantité</th><th>Avant → Après</th><th>Motif</th><th>Utilisateur</th></tr></thead>
-        <tbody>@forelse($mouvements as $m)
-            <tr><td class="ps-4">{{ $m->created_at->format('d/m/Y H:i') }}</td><td>{{ $m->stock->produit->nom }}</td><td>{{ ucfirst($m->type) }}</td><td>{{ $m->quantite }} {{ $m->stock->unite }}</td><td>{{ $m->quantite_avant }} → {{ $m->quantite_apres }}</td><td>{{ $m->motif ?: '—' }}</td><td>{{ $m->user->name ?? '—' }}</td></tr>
-        @empty<tr><td colspan="7" class="text-center text-muted py-4">Aucun mouvement pour ces filtres.</td></tr>@endforelse</tbody>
-    </table><div class="p-3">{{ $mouvements->links() }}</div></div>
 </div>
 
 {{-- MODAL ENTRÉE / SORTIE --}}
-<div class="modal fade" id="mouvementModal" tabindex="-1" data-bs-backdrop="static">
+<div class="modal fade stk-modal" id="mouvementModal" tabindex="-1" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold" id="mouvModalTitle">Entrée stock</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="mouvModalTitle">Entrée stock</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
             </div>
             <div class="modal-body">
                 <input type="hidden" id="mouv_type">
                 <div class="mb-3">
-                    <label class="form-label fw-500">Produit <span class="text-danger">*</span></label>
-                    <select id="mouv_produit" class="form-select">
-                        <option value="">Choisir un produit...</option>
+                    <label class="form-label">Produit <span class="text-danger">*</span></label>
+                    <select id="mouv_produit" class="form-select" onchange="prefillUnite()">
+                        <option value="">Choisir un produit…</option>
                         @foreach($stocks as $s)
-                            <option value="{{ $s->produit_id }}">
-                                {{ $s->produit->nom }}
-                                (stock actuel : {{ $s->quantite }} {{ $s->unite }})
+                            <option value="{{ $s->produit_id }}" data-unite="{{ $s->unite }}">
+                                {{ $s->produit->nom }} (stock : {{ $s->quantite }} {{ $s->unite }})
                             </option>
                         @endforeach
                     </select>
                 </div>
                 <div class="row g-3 mb-3">
                     <div class="col-6">
-                        <label class="form-label fw-500">Quantité <span class="text-danger">*</span></label>
-                        <input type="number" id="mouv_quantite" class="form-control"
-                            placeholder="0" min="0.001" step="0.001">
+                        <label class="form-label">Quantité <span class="text-danger">*</span></label>
+                        <input type="number" id="mouv_quantite" class="form-control" placeholder="0" min="0.001" step="0.001">
                     </div>
                     <div class="col-6">
-                        <label class="form-label fw-500">Unité</label>
-                        <input type="text" id="mouv_unite" class="form-control" placeholder="kg, L, unité...">
+                        <label class="form-label">Unité</label>
+                        <input type="text" id="mouv_unite" class="form-control" placeholder="kg, L, unité…">
                     </div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label fw-500">Motif</label>
-                    <input type="text" id="mouv_motif" class="form-control"
-                        placeholder="Livraison fournisseur, ajustement...">
+                <div>
+                    <label class="form-label">Motif</label>
+                    <input type="text" id="mouv_motif" class="form-control" placeholder="Livraison fournisseur, casse, inventaire…">
                 </div>
             </div>
-            <div class="modal-footer border-0">
-                <button class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
-                <button class="btn btn-dark px-4" id="mouvSaveBtn" onclick="saveMouvement()">
-                    <span id="mouvSaveTxt"><i class="bi bi-check2 me-1"></i>Enregistrer</span>
+            <div class="modal-footer">
+                <button class="stk-btn stk-btn-ghost" data-bs-dismiss="modal">Annuler</button>
+                <button class="stk-btn stk-btn-primary" id="mouvSaveBtn" onclick="saveMouvement()">
+                    <span id="mouvSaveTxt">Enregistrer</span>
                     <span id="mouvSaveSpin" class="spinner-border spinner-border-sm d-none"></span>
                 </button>
             </div>
@@ -202,41 +266,39 @@
 </div>
 
 {{-- MODAL SEUIL --}}
-<div class="modal fade" id="seuilModal" tabindex="-1">
+<div class="modal fade stk-modal" id="seuilModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered modal-sm">
-        <div class="modal-content border-0 shadow">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold">Paramètres stock</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Paramètres du stock</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
             </div>
             <div class="modal-body">
                 <input type="hidden" id="seuil_stock_id">
                 <div class="mb-3">
-                    <label class="form-label fw-500">Seuil d'alerte</label>
+                    <label class="form-label">Seuil d'alerte</label>
                     <input type="number" id="seuil_val" class="form-control" min="0" step="0.1">
                 </div>
-                <div class="mb-3">
-                    <label class="form-label fw-500">Unité</label>
-                    <input type="text" id="seuil_unite" class="form-control" placeholder="kg, L, unité...">
+                <div>
+                    <label class="form-label">Unité</label>
+                    <input type="text" id="seuil_unite" class="form-control" placeholder="kg, L, unité…">
                 </div>
             </div>
-            <div class="modal-footer border-0">
-                <button class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
-                <button class="btn btn-dark px-4" onclick="saveSeuil()">
-                    <i class="bi bi-check2 me-1"></i>Enregistrer
-                </button>
+            <div class="modal-footer">
+                <button class="stk-btn stk-btn-ghost" data-bs-dismiss="modal">Annuler</button>
+                <button class="stk-btn stk-btn-primary" onclick="saveSeuil()">Enregistrer</button>
             </div>
         </div>
     </div>
 </div>
 
-{{-- MODAL HISTORIQUE --}}
-<div class="modal fade" id="historiqueModal" tabindex="-1">
+{{-- MODAL HISTORIQUE D'UN PRODUIT --}}
+<div class="modal fade stk-modal" id="historiqueModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered modal-lg">
-        <div class="modal-content border-0 shadow">
-            <div class="modal-header border-0">
-                <h5 class="modal-title fw-bold">Historique des mouvements</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Historique des mouvements</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
             </div>
             <div class="modal-body" id="historiqueBody">
                 <div class="text-center py-4"><div class="spinner-border text-secondary"></div></div>
@@ -249,27 +311,145 @@
 
 @push('styles')
 <style>
-.fw-500{font-weight:500}
-.stock-header{padding:22px 24px;background:linear-gradient(115deg,#fff 0%,#f7f8ff 100%);border:1px solid #e9edf5;border-radius:18px;box-shadow:0 8px 24px rgba(22,34,65,.045)}
-.stock-header h5{font-size:20px;letter-spacing:-.35px;color:#172033}.stock-header small{color:#778198!important}
-.stock-header .btn{border-radius:11px;padding:10px 15px;font-weight:600;font-size:13px}
-.stock-header .btn-outline-success{border-color:#c9eadb;color:#188354;background:#f4fbf7}.stock-header .btn-outline-danger{border-color:#f2d2d4;color:#c5444d;background:#fff8f8}
-.stock-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 22px}
-.stock-stat{display:flex;align-items:center;gap:13px;background:#fff;border:1px solid #e9edf4;border-radius:15px;padding:16px 18px;box-shadow:0 5px 18px rgba(22,34,65,.035)}
-.stock-stat-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;font-size:18px;flex:none}.stock-stat-icon.violet{background:#f0edff;color:#7258d7}.stock-stat-icon.amber{background:#fff5df;color:#cb8a12}.stock-stat-icon.rose{background:#fff0f0;color:#d45a62}.stock-stat-icon.blue{background:#eaf4ff;color:#397ac0}
-.stock-stat small{display:block;color:#8992a5;font-size:11px;font-weight:600;margin-bottom:3px}.stock-stat strong{font-size:21px;line-height:1;color:#202a3b}
-.stock-tabs{display:flex;gap:6px;border-bottom:1px solid #e5e9f1;margin-bottom:16px;padding-left:8px}
-.stock-tab{position:relative;border:0;background:none;padding:11px 15px;color:#818ba0;font-size:13px;font-weight:600}.stock-tab.active{color:#4d43b6}.stock-tab.active:after{content:"";position:absolute;height:2px;background:#6959d4;left:12px;right:12px;bottom:-1px;border-radius:3px}.stock-tab span{margin-left:5px;padding:2px 7px;border-radius:12px;background:#f0f2f7;color:#657087;font-size:10px}.stock-tab.active span{background:#eeebff;color:#5c4cc3}
-.stock-panel{background:#fff;border:1px solid #e8ecf3;border-radius:17px;overflow:hidden;box-shadow:0 8px 25px rgba(22,34,65,.045)}
-.stock-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:15px 20px;border-bottom:1px solid #edf0f5}.stock-search{display:flex;align-items:center;gap:10px;width:min(100%,390px);padding:9px 12px;border:1px solid #e6eaf1;border-radius:10px;background:#fafbfe;color:#96a0b2}.stock-search input{width:100%;border:0;outline:0;background:transparent;color:#263248;font-size:13px}.stock-toolbar>span{white-space:nowrap}.stock-toolbar b{color:#273249}
-.stock-table{font-size:13px;vertical-align:middle}.stock-table thead th{padding:13px 16px;background:#f8f9fc;border-bottom:1px solid #edf0f5;color:#7a8498;font-size:10px;text-transform:uppercase;letter-spacing:.055em;font-weight:700;white-space:nowrap}.stock-table thead th:first-child,.stock-table tbody td:first-child{padding-left:22px}.stock-table tbody td{padding:14px 16px;border-color:#f0f2f6;color:#4b5568}.stock-table tbody tr:last-child td{border-bottom:0}.stock-row:hover{background:#fbfcff}.stock-product{display:flex;align-items:center;gap:11px;min-width:180px}.stock-product-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:11px;background:#f2f3fb;color:#7064c4;font-size:15px}.stock-product strong{display:block;color:#273249;font-size:13px;font-weight:650}.stock-product small{display:block;margin-top:3px;color:var(--cat-color,#8490a4);font-size:11px}
-#stock-table th:nth-child(2),#stock-table td:nth-child(2),#stock-table th:nth-child(6),#stock-table td:nth-child(6){display:none}#stock-table tbody td:first-child .fw-bold{font-size:13px;color:#273249}#stock-table tbody td:first-child .text-danger{font-size:10px}#stock-table tbody .btn{width:31px;height:31px;padding:0;border-radius:9px;background:#fff;border-color:#e8ebf1;color:#758097}#stock-table tbody .btn-outline-success{background:#f2faf5;border-color:#dcefe4;color:#25885c}#stock-table tbody .btn:hover{box-shadow:0 3px 9px rgba(25,35,65,.08)}#history-panel .card-header{padding:20px 20px 0!important;background:#fff;border:0}#history-panel .card-header h5{font-size:16px;color:#273249}
-.stock-quantity{font-size:17px;font-weight:750;color:#263248}.stock-quantity.is-low{color:#c58616}.stock-quantity.is-empty{color:#d14f59}.stock-unit,.stock-threshold{color:#929bad;font-size:11px;margin-left:5px}.stock-level-cell{min-width:135px}.stock-progress{height:6px;width:100px;border-radius:9px;background:#edf0f5;overflow:hidden}.stock-progress span{display:block;height:100%;border-radius:9px}.stock-level-cell small{display:block;margin-top:5px;color:#9099aa;font-size:10px}.stock-row-actions{display:flex;justify-content:flex-end;gap:6px}.stock-icon-btn{width:32px;height:32px;border:1px solid #e8ebf1;border-radius:9px;background:#fff;color:#778298;display:grid;place-items:center;transition:.16s}.stock-icon-btn:hover{background:#f5f4ff;border-color:#d9d3ff;color:#5d50bd}.stock-icon-btn.success{color:#21875d;background:#f5fbf7;border-color:#dcefe4}.stock-icon-btn.success:hover{background:#e8f7ee}
-.stock-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;padding:54px 20px;color:#7e899d;text-align:center}.stock-empty>span{width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:#f3f4fa;color:#8d84cf;font-size:21px;margin-bottom:5px}.stock-empty strong{color:#364158;font-size:14px}.stock-empty small{font-size:12px}.stock-empty.compact{padding:35px 15px}
-.history-filters{display:grid;grid-template-columns:1fr 1fr 1.4fr 1fr auto;gap:11px;align-items:end;padding:18px 20px;border-bottom:1px solid #edf0f5;background:#fcfcfe}.history-filter-field label{display:block;margin-bottom:6px;color:#7b8598;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.045em}.history-filter-field .form-control,.history-filter-field .form-select{height:39px;border-color:#e5e9f0;border-radius:9px;font-size:12px;color:#374258}.history-filter-actions{display:flex;gap:7px}.history-filter-actions .btn{height:39px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}.stock-btn-primary{background:#5e51c5;color:#fff;border:1px solid #5e51c5}.stock-btn-primary:hover{background:#5144b5;color:#fff}.stock-reset-btn{background:#fff;border:1px solid #e5e9f0;color:#68738a}.history-table thead th{padding-top:12px;padding-bottom:12px}.history-table tbody td{font-size:12px}.history-time,.history-user{display:block;color:#99a1b1;font-size:10px;margin-top:3px}.movement-pill{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:5px 9px;font-size:10px;font-weight:700}.movement-pill.entree{background:#eaf7ef;color:#248454}.movement-pill.sortie{background:#fff0ef;color:#c95255}.movement-pill.ajustement{background:#edf5ff;color:#397bc2}.movement-qty{font-weight:700;white-space:nowrap}.movement-qty.positive{color:#248454}.movement-qty.negative{color:#c95255}.history-reason{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#526077}.stock-pagination{padding:13px 18px;border-top:1px solid #f0f2f6}.stock-pagination .pagination{margin:0;justify-content:flex-end}
-.history-filters>div{width:auto;padding:0}.history-filters .form-label{display:block;margin-bottom:6px;color:#7b8598;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.045em}.history-filters .form-control,.history-filters .form-select{height:39px;border-color:#e5e9f0;border-radius:9px;font-size:12px;color:#374258}.history-filters .col-md-3:last-child{display:flex;gap:7px}.history-filters .col-md-3:last-child .btn{height:39px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
-@media(max-width:900px){.stock-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.history-filters>div:nth-child(3){grid-column:span 2}.history-filters>div:last-child{grid-column:span 2}}
-@media(max-width:600px){.stock-header{align-items:flex-start!important;flex-direction:column;padding:18px}.stock-header .d-flex{width:100%}.stock-header .btn{flex:1}.stock-stats{gap:9px}.stock-stat{padding:12px;gap:9px}.stock-stat-icon{width:35px;height:35px}.stock-stat small{font-size:10px}.stock-stat strong{font-size:18px}.stock-tabs{padding-left:0}.stock-tab{padding:10px 9px;font-size:12px}.stock-toolbar{padding:12px;align-items:flex-start;flex-direction:column}.stock-search{width:100%}.stock-level-head,.stock-level-cell{display:none}.stock-table thead th,.stock-table tbody td{padding-left:10px;padding-right:10px}.stock-table thead th:first-child,.stock-table tbody td:first-child{padding-left:13px}.history-filters{grid-template-columns:1fr 1fr;padding:13px}.history-filters .form-control,.history-filters .form-select{font-size:11px}.history-filters>div:last-child{grid-column:span 2}.history-table{min-width:760px}}
+.stk{
+    --ink:#1f2937; --muted:#6b7280; --faint:#9ca3af; --line:#e5e7eb; --soft:#f9fafb;
+    --accent:#4f46e5; --accent-soft:#eef2ff;
+    --ok:#15803d; --ok-soft:#ecfdf3;
+    --warn:#b45309; --warn-soft:#fffbeb;
+    --danger:#b91c1c; --danger-soft:#fef2f2;
+    --info:#1d4ed8; --info-soft:#eff6ff;
+    color:var(--ink);
+}
+
+/* En-tête */
+.stk-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.stk-sub{margin:0;color:var(--muted);font-size:14px}
+.stk-head-actions{display:flex;gap:8px}
+
+/* Boutons */
+.stk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 15px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
+.stk-btn:hover{background:var(--soft);color:var(--ink)}
+.stk-btn:focus-visible,.stk-icon:focus-visible,.stk-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stk-btn-in{background:var(--ok);border-color:var(--ok);color:#fff}.stk-btn-in:hover{background:#166534;color:#fff}
+.stk-btn-out{background:#fff;border-color:#fecaca;color:var(--danger)}.stk-btn-out:hover{background:var(--danger-soft);color:var(--danger)}
+.stk-btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}.stk-btn-primary:hover{background:#4338ca;color:#fff}
+.stk-btn-ghost{color:var(--muted)}
+.stk-btn.is-in{background:var(--ok);border-color:var(--ok);color:#fff}
+.stk-btn.is-out{background:var(--danger);border-color:var(--danger);color:#fff}
+
+/* Alerte */
+.stk-alert{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-bottom:18px;padding:12px 16px;border:1px solid #fde68a;border-radius:12px;background:var(--warn-soft);color:var(--warn);font-size:14px}
+.stk-alert i{font-size:16px}
+.stk-alert a{margin-left:auto;color:var(--warn);font-weight:600;font-size:13px}
+.stk-alert.is-filtering{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent)}
+.stk-alert.is-filtering a{color:var(--accent)}
+
+/* Chiffres clés */
+.stk-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.stk-stat{padding:15px 18px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.stk-stat small{display:block;margin-bottom:4px;color:var(--muted);font-size:12px}
+.stk-stat strong{font-size:24px;font-weight:700;line-height:1.1}
+.stk-stat.is-warn strong{color:var(--warn)}
+.stk-stat.is-danger strong{color:var(--danger)}
+
+/* Onglets */
+.stk-tabs{display:flex;gap:4px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.stk-tab{position:relative;padding:10px 14px;border:0;background:none;color:var(--muted);font-size:14px;font-weight:600}
+.stk-tab:hover{color:var(--ink)}
+.stk-tab.active{color:var(--accent)}
+.stk-tab.active::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+
+/* Carte */
+.stk-card{border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.stk-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.stk-search{display:flex;align-items:center;gap:9px;width:min(100%,360px);margin:0;padding:0 12px;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--soft);color:var(--faint)}
+.stk-search:focus-within{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px var(--accent-soft)}
+.stk-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font-size:13px}
+.stk-count{color:var(--muted);font-size:13px;white-space:nowrap}
+.stk-count b{color:var(--ink)}
+
+/* Tableaux */
+.stk-table{width:100%;margin:0;border-collapse:collapse;font-size:14px}
+.stk-table th{padding:11px 18px;background:var(--soft);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;text-align:left;white-space:nowrap}
+.stk-table th.text-end{text-align:right}
+.stk-table td{padding:14px 18px;border-bottom:1px solid #f1f3f5;vertical-align:middle}
+.stk-table tbody tr:last-child td{border-bottom:0}
+.stk-table tbody tr:hover{background:#fcfcfd}
+.stk-table tr[data-alerte="1"]{box-shadow:inset 3px 0 0 #f59e0b}
+.stk-table tr[data-alerte="1"][data-etat="empty"]{box-shadow:inset 3px 0 0 #ef4444}
+.stk-product{font-weight:600;color:var(--ink)}
+.stk-cat{display:flex;align-items:center;gap:6px;margin-top:2px;color:var(--muted);font-size:12px}
+.stk-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.stk-muted{color:var(--muted)}
+.stk-qty{font-size:17px;font-weight:700}
+.stk-qty.is-low{color:var(--warn)}.stk-qty.is-empty{color:var(--danger)}
+.stk-unit{margin-left:4px;color:var(--faint);font-size:12px}
+
+/* Niveau */
+.stk-level{display:flex;align-items:center;gap:12px}
+.stk-bar{width:90px;height:6px;border-radius:6px;background:#eef0f3;overflow:hidden;flex:none}
+.stk-bar span{display:block;height:100%;border-radius:6px}
+.stk-bar .is-ok{background:#22c55e}.stk-bar .is-low{background:#f59e0b}.stk-bar .is-empty{background:#ef4444}
+
+/* Pastilles de statut */
+.stk-chip{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.stk-chip.is-ok,.stk-chip.is-entree{background:var(--ok-soft);color:var(--ok)}
+.stk-chip.is-low{background:var(--warn-soft);color:var(--warn)}
+.stk-chip.is-empty,.stk-chip.is-sortie{background:var(--danger-soft);color:var(--danger)}
+.stk-chip.is-ajustement{background:var(--info-soft);color:var(--info)}
+
+/* Actions de ligne */
+.stk-row-actions{display:flex;justify-content:flex-end;gap:6px}
+.stk-icon{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--muted);font-size:14px;transition:background .15s,color .15s,border-color .15s}
+.stk-icon:hover{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent)}
+.stk-icon.is-in{color:var(--ok);border-color:#bbf7d0;background:var(--ok-soft)}
+.stk-icon.is-in:hover{background:#dcfce7;border-color:#86efac;color:var(--ok)}
+
+/* États vides */
+.stk-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:44px 16px;color:var(--muted);text-align:center;font-size:13px}
+.stk-empty i{font-size:30px;color:#d1d5db;margin-bottom:6px}
+.stk-empty strong{color:var(--ink);font-size:14px}
+.stk-empty.compact{padding:28px 16px}
+
+/* Historique */
+.stk-filters{display:grid;grid-template-columns:1fr 1fr 1.5fr 1fr auto;gap:12px;align-items:end;padding:16px 18px;border-bottom:1px solid var(--line);background:var(--soft)}
+.stk-filters label{display:block;margin-bottom:5px;color:var(--muted);font-size:12px;font-weight:600}
+.stk-filters .form-control,.stk-filters .form-select{height:38px;border-color:var(--line);border-radius:9px;font-size:13px}
+.stk-filters-actions{display:flex;gap:8px}
+.stk-time{margin-top:1px;color:var(--faint);font-size:12px}
+.stk-move{font-weight:700;white-space:nowrap}
+.stk-move.entree{color:var(--ok)}.stk-move.sortie{color:var(--danger)}.stk-move.ajustement{color:var(--info)}
+.stk-reason{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stk-pagination{padding:12px 18px;border-top:1px solid var(--line)}
+.stk-pagination:empty,.stk-pagination nav:empty{display:none}
+.stk-pagination .pagination{margin:0;justify-content:flex-end}
+
+/* Fenêtres modales */
+.stk-modal{--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--accent-soft:#eef2ff;--ok:#15803d;--danger:#b91c1c;--danger-soft:#fef2f2}
+.stk-modal .modal-content{border:0;border-radius:16px;box-shadow:0 20px 50px rgba(17,24,39,.18)}
+.stk-modal .modal-header{border:0;padding:20px 22px 6px}
+.stk-modal .modal-title{font-size:17px;font-weight:700}
+.stk-modal .modal-body{padding:14px 22px}
+.stk-modal .modal-footer{border:0;padding:6px 22px 20px}
+.stk-modal .form-label{margin-bottom:5px;color:var(--muted);font-size:13px;font-weight:600}
+.stk-modal .form-control,.stk-modal .form-select{height:40px;border-color:var(--line);border-radius:9px;font-size:14px}
+.stk-modal .form-control:focus,.stk-modal .form-select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.stk-modal .table{font-size:13px}
+
+@media(max-width:900px){
+    .stk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .stk-filters{grid-template-columns:1fr 1fr}
+    .stk-filters>div:nth-child(3),.stk-filters-actions{grid-column:span 2}
+}
+@media(max-width:600px){
+    .stk-head{flex-direction:column;align-items:stretch}
+    .stk-head-actions .stk-btn{flex:1}
+    .stk-toolbar{flex-direction:column;align-items:stretch}
+    .stk-level .stk-bar{display:none}
+    .stk-table th,.stk-table td{padding-left:12px;padding-right:12px}
+    .stk-history{min-width:720px}
+}
+@media(prefers-reduced-motion:reduce){.stk *{transition:none!important}}
 </style>
 @endpush
 
@@ -278,24 +458,32 @@
 const mouvementModal  = new bootstrap.Modal('#mouvementModal');
 const seuilModal      = new bootstrap.Modal('#seuilModal');
 const historiqueModal = new bootstrap.Modal('#historiqueModal');
+const stkCsrf = () => document.querySelector('meta[name="csrf-token"]').content;
+const stkEsc  = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+window.alertesSeulement = false;
 
 function filtrerAlertes() {
     changerVueStock('stock');
     window.alertesSeulement = !window.alertesSeulement;
-    document.getElementById('alert-filter-btn')?.classList.toggle('active', window.alertesSeulement);
+    const lien   = document.getElementById('alert-filter-btn');
+    const bandeau = document.getElementById('alert-banner');
+    if (lien) lien.textContent = window.alertesSeulement ? 'Afficher tous les produits' : 'Afficher uniquement ces produits';
+    bandeau?.classList.toggle('is-filtering', window.alertesSeulement);
     filtrerStocks();
     return false;
 }
 
 function filtrerStocks() {
-    const terme = (document.getElementById('stock-search')?.value ?? '').toLowerCase().trim();
+    const terme  = (document.getElementById('stock-search')?.value ?? '').toLowerCase().trim();
     const lignes = [...document.querySelectorAll('#stock-table .stock-row')];
     let visibles = 0;
     lignes.forEach(ligne => {
-        const okTexte = !terme || ligne.dataset.search.includes(terme);
-        const okAlerte = !window.alertesSeulement || ligne.classList.contains('table-warning');
-        ligne.classList.toggle('d-none', !(okTexte && okAlerte));
-        if (okTexte && okAlerte) visibles++;
+        const okTexte  = !terme || ligne.dataset.search.includes(terme);
+        const okAlerte = !window.alertesSeulement || ligne.dataset.alerte === '1';
+        const ok = okTexte && okAlerte;
+        ligne.classList.toggle('d-none', !ok);
+        if (ok) visibles++;
     });
     document.getElementById('stock-visible-count').textContent = visibles;
     document.getElementById('stock-no-match')?.classList.toggle('d-none', visibles !== 0);
@@ -305,9 +493,14 @@ function changerVueStock(vue) {
     const stock = vue === 'stock';
     document.getElementById('stock-panel').classList.toggle('d-none', !stock);
     document.getElementById('history-panel').classList.toggle('d-none', stock);
-    const tabs = document.querySelectorAll('.stock-tab');
+    const tabs = document.querySelectorAll('.stk-tab');
     tabs[0].classList.toggle('active', stock);
     tabs[1].classList.toggle('active', !stock);
+}
+
+function prefillUnite() {
+    const opt = document.getElementById('mouv_produit').selectedOptions[0];
+    document.getElementById('mouv_unite').value = opt?.dataset.unite ?? '';
 }
 
 function openMouvementModal(type, produitId = null) {
@@ -315,11 +508,9 @@ function openMouvementModal(type, produitId = null) {
     document.getElementById('mouv_produit').value  = produitId ?? '';
     document.getElementById('mouv_quantite').value = '';
     document.getElementById('mouv_motif').value    = '';
-    document.getElementById('mouv_unite').value    = '';
-    document.getElementById('mouvModalTitle').textContent =
-        type === 'entree' ? 'Entrée stock' : 'Sortie stock';
-    document.getElementById('mouvSaveBtn').className =
-        'btn px-4 ' + (type === 'entree' ? 'btn-success' : 'btn-danger');
+    prefillUnite();
+    document.getElementById('mouvModalTitle').textContent = type === 'entree' ? 'Entrée stock' : 'Sortie stock';
+    document.getElementById('mouvSaveBtn').className = 'stk-btn ' + (type === 'entree' ? 'is-in' : 'is-out');
     mouvementModal.show();
 }
 
@@ -339,22 +530,21 @@ function saveMouvement() {
         return;
     }
 
+    const reset = () => {
+        document.getElementById('mouvSaveTxt').classList.remove('d-none');
+        document.getElementById('mouvSaveSpin').classList.add('d-none');
+    };
     document.getElementById('mouvSaveTxt').classList.add('d-none');
     document.getElementById('mouvSaveSpin').classList.remove('d-none');
 
     fetch(`/stocks/${type}`, {
         method: 'POST',
-        headers: {
-            'Content-Type':  'application/json',
-            'Accept':        'application/json',
-            'X-CSRF-TOKEN':  document.querySelector('meta[name="csrf-token"]').content,
-        },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': stkCsrf() },
         body: JSON.stringify({ produit_id: produit, quantite, motif, unite }),
     })
     .then(r => r.json())
     .then(d => {
-        document.getElementById('mouvSaveTxt').classList.remove('d-none');
-        document.getElementById('mouvSaveSpin').classList.add('d-none');
+        reset();
         if (d.success) {
             mouvementModal.hide();
             toastr.success(d.message);
@@ -362,13 +552,14 @@ function saveMouvement() {
         } else {
             toastr.error(d.message);
         }
-    });
+    })
+    .catch(() => { reset(); toastr.error('Une erreur est survenue. Réessayez.'); });
 }
 
-function openSeuilModal(stockId, seuil, unite) {
-    document.getElementById('seuil_stock_id').value = stockId;
-    document.getElementById('seuil_val').value      = seuil;
-    document.getElementById('seuil_unite').value    = unite;
+function openSeuilModal(btn) {
+    document.getElementById('seuil_stock_id').value = btn.dataset.id;
+    document.getElementById('seuil_val').value      = btn.dataset.seuil;
+    document.getElementById('seuil_unite').value    = btn.dataset.unite;
     seuilModal.show();
 }
 
@@ -379,11 +570,7 @@ function saveSeuil() {
 
     fetch(`/stocks/${id}/seuil`, {
         method: 'PATCH',
-        headers: {
-            'Content-Type': 'application/json',
-            'Accept':       'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-        },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': stkCsrf() },
         body: JSON.stringify({ seuil_alerte: seuil, unite }),
     })
     .then(r => r.json())
@@ -395,12 +582,13 @@ function saveSeuil() {
         } else {
             toastr.error(d.message);
         }
-    });
+    })
+    .catch(() => toastr.error('Une erreur est survenue. Réessayez.'));
 }
 
 function showHistorique(stockId) {
-    document.getElementById('historiqueBody').innerHTML =
-        '<div class="text-center py-4"><div class="spinner-border text-secondary"></div></div>';
+    const body = document.getElementById('historiqueBody');
+    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-secondary"></div></div>';
     historiqueModal.show();
 
     fetch(`/stocks/${stockId}`, {
@@ -408,37 +596,31 @@ function showHistorique(stockId) {
     })
     .then(r => r.json())
     .then(d => {
-        const rows = d.mouvements.map(m => {
-            const icons = { entree:'bi-box-arrow-in-down text-success', sortie:'bi-box-arrow-up text-danger', ajustement:'bi-arrow-repeat text-info' };
-            return `<tr>
-                <td><i class="bi ${icons[m.type] ?? 'bi-circle'} me-1"></i>${m.type}</td>
-                <td class="fw-bold ${m.type==='entree'?'text-success':'text-danger'}">
-                    ${m.type==='entree'?'+':'−'}${m.quantite} ${d.stock.unite}
-                </td>
-                <td>${m.quantite_avant} → ${m.quantite_apres}</td>
-                <td>${m.motif ?? '—'}</td>
-                <td style="font-size:11px;color:#9299a8">${m.user?.name ?? '—'}</td>
-                <td style="font-size:11px;color:#9299a8">${new Date(m.created_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}</td>
-            </tr>`;
-        }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">Aucun mouvement</td></tr>';
+        const sign = { entree: '+', sortie: '−', ajustement: '' };
+        const rows = d.mouvements.map(m => `
+            <tr>
+                <td><span class="stk-chip is-${stkEsc(m.type)}">${stkEsc(m.type.charAt(0).toUpperCase() + m.type.slice(1))}</span></td>
+                <td class="stk-move ${stkEsc(m.type)}">${sign[m.type] ?? ''}${stkEsc(m.quantite)} ${stkEsc(d.stock.unite)}</td>
+                <td class="stk-muted">${stkEsc(m.quantite_avant)} → ${stkEsc(m.quantite_apres)}</td>
+                <td class="stk-muted">${stkEsc(m.motif ?? '—')}</td>
+                <td class="stk-muted">${stkEsc(m.user?.name ?? '—')}</td>
+                <td class="stk-muted">${new Date(m.created_at).toLocaleString('fr-FR', { timeZone: 'Africa/Porto-Novo', dateStyle: 'short', timeStyle: 'short' })}</td>
+            </tr>`).join('')
+            || '<tr><td colspan="6" class="text-center text-muted py-3">Aucun mouvement</td></tr>';
 
-        document.getElementById('historiqueBody').innerHTML = `
-            <div class="d-flex justify-content-between mb-3">
-                <h6 class="fw-bold mb-0">${d.produit.nom}</h6>
-                <span class="badge bg-secondary-subtle text-secondary fs-6">
-                    Stock actuel : ${d.stock.quantite} ${d.stock.unite}
-                </span>
+        body.innerHTML = `
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">${stkEsc(d.produit.nom)}</h6>
+                <span class="stk-chip is-ajustement">Stock actuel : ${stkEsc(d.stock.quantite)} ${stkEsc(d.stock.unite)}</span>
             </div>
-            <table class="table table-sm">
-                <thead>
-                    <tr>
-                        <th>Type</th><th>Quantité</th><th>Avant → Après</th>
-                        <th>Motif</th><th>Par</th><th>Date</th>
-                    </tr>
-                </thead>
-                <tbody>${rows}</tbody>
-            </table>`;
-    });
+            <div class="table-responsive">
+                <table class="stk-table">
+                    <thead><tr><th>Type</th><th>Quantité</th><th>Avant → Après</th><th>Motif</th><th>Par</th><th>Date</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>`;
+    })
+    .catch(() => { body.innerHTML = '<p class="text-center text-muted py-3 mb-0">Impossible de charger l\'historique.</p>'; });
 }
 </script>
 @endpush

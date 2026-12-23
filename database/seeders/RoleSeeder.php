@@ -18,6 +18,9 @@ class RoleSeeder extends Seeder
             ['nom' => 'caissier',   'label' => 'Caissier'],
             ['nom' => 'serveur',    'label' => 'Serveur'],
             ['nom' => 'cuisinier',  'label' => 'Cuisinier'],
+            ['nom' => 'receptionniste', 'label' => 'Réceptionniste'],
+            ['nom' => 'entretien', 'label' => 'Personnel d’entretien'],
+            ['nom' => 'gerant', 'label' => 'Gérant'],
         ];
         foreach ($roles as $role) Role::firstOrCreate(['nom' => $role['nom']], $role);
     }

@@ -23,8 +23,8 @@
   --amber: #B45309;
   --amber-lt:#FFF7E6;
   --red:   #DC2626;
-  --sans:  'DM Sans', system-ui, sans-serif;
-  --head:  'Fraunces', Georgia, serif;
+  --sans:  sans-serif;
+  --head:  serif;
   --r: 18px; --r-sm: 30px;
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -260,6 +260,10 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .cat-item:last-child{border-bottom:none}
 .cat-item img{width:56px;height:56px;border-radius:14px;object-fit:cover;background:var(--border);flex-shrink:0}
 .cat-nom{font-size:14px;font-weight:600;color:var(--ink);line-height:1.3;font-family:var(--head)}
+.cat-desc-toggle{margin-top:4px;color:var(--ink2);font-size:11px;line-height:1.4}
+.cat-desc-toggle summary{display:inline-flex;align-items:center;gap:5px;list-style:none;color:var(--pop);font-weight:700;cursor:pointer}.cat-desc-toggle summary::-webkit-details-marker{display:none}
+.cat-desc-toggle summary i{font-size:10px;transition:transform .16s}.cat-desc-toggle[open] summary i{transform:rotate(180deg)}
+.cat-desc{display:block;margin-top:5px;white-space:pre-line;overflow-wrap:anywhere}
 .cat-px{font-size:13px;font-weight:700;color:var(--pop);margin-top:2px;font-variant-numeric:tabular-nums}
 .add-btn{width:38px;height:38px;border-radius:50%;background:var(--ink);color:#fff;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;flex-shrink:0}
 .add-btn:active{transform:scale(.86)}
@@ -703,11 +707,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
     <div id="cat-prod-list">
       @foreach($categories as $cat)
         @foreach($cat->produits as $p)
-        <div class="cat-item" id="catp-{{ $p->id }}" data-cat="{{ $cat->id }}" data-nom="{{ strtolower($p->nom) }}">
+        <div class="cat-item" id="catp-{{ $p->id }}" data-cat="{{ $cat->id }}" data-nom="{{ strtolower($p->nom.' '.($p->description ?? '')) }}">
           <img src="{{ $p->photo_url }}" alt="{{ $p->nom }}"
                onerror="this.src='https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=100&q=60'" loading="lazy">
           <div style="flex:1;min-width:0">
             <div class="cat-nom">{{ $p->nom }}</div>
+            @if($p->description)<details class="cat-desc-toggle" onclick="event.stopPropagation()"><summary><i class="bi bi-chevron-down"></i> Description</summary><div class="cat-desc">{{ $p->description }}</div></details>@endif
             <div class="cat-px">{{ number_format(\App\Montant::entierSuperieur($p->prix),0,',',' ') }} {{ $restaurant['monnaie'] }}</div>
           </div>
           <div id="catp-ctrl-{{ $p->id }}">
@@ -876,11 +881,86 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   </div>
 </div>
 
+<style>
+.avis-wrap{max-width:820px;margin:30px auto;padding:0 16px 32px;scroll-margin-top:30px}
+.avis-card{position:relative;overflow:hidden;background:linear-gradient(135deg,#fff 0%,#fffaf4 100%);border:1px solid var(--border);border-radius:24px;padding:clamp(20px,4vw,32px);box-shadow:0 16px 44px rgba(42,28,17,.07)}
+.avis-card:before{content:"";position:absolute;width:190px;height:190px;border-radius:50%;right:-72px;top:-100px;background:radial-gradient(circle,rgba(204,155,99,.22),transparent 70%);pointer-events:none}
+.avis-kicker{display:inline-flex;align-items:center;gap:7px;color:var(--pop);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.avis-title{font:700 clamp(23px,5vw,30px) var(--head);line-height:1.15;margin:8px 0;color:var(--ink)}
+.avis-copy{max-width:560px;color:var(--ink2);font-size:13px;margin:0 0 22px}
+.avis-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.avis-field{display:flex;flex-direction:column;gap:6px;min-width:0}.avis-field.full{grid-column:1/-1}
+.avis-field label{font-size:12px;font-weight:700;color:var(--ink)}.avis-field label small{font-size:11px;color:var(--ink3);font-weight:500}
+.avis-input{width:100%;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.9);padding:12px 13px;font:500 14px var(--sans);color:var(--ink);transition:border-color .18s,box-shadow .18s,background .18s}
+.avis-input:focus{outline:0;border-color:var(--pop);background:#fff;box-shadow:0 0 0 4px var(--pop-lt)}.avis-input::placeholder{color:#aaa6a0}
+.avis-stars{display:flex;gap:6px;align-items:center}.avis-star{width:43px;height:43px;border:1px solid var(--border);border-radius:13px;background:#fff;color:#c8c0b5;font-size:23px;cursor:pointer;transition:transform .16s,background .16s,color .16s,border-color .16s}
+.avis-star:hover{transform:translateY(-2px);border-color:#dfb45b}.avis-star.active{color:#d99b20;background:#fff8e6;border-color:#f0d38d}.avis-rating-label{font-size:12px;color:var(--ink2);margin-left:5px}
+.avis-submit{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;border:0;border-radius:14px;background:var(--ink);color:#fff;padding:0 20px;font:700 14px var(--sans);cursor:pointer;box-shadow:0 8px 18px rgba(17,17,16,.14);transition:transform .16s,background .16s,box-shadow .16s}
+.avis-submit:hover{background:var(--pop);transform:translateY(-1px);box-shadow:0 11px 22px rgba(154,89,58,.2)}.avis-submit:disabled{opacity:.65;cursor:wait;transform:none}
+.avis-result{display:inline-flex;align-items:center;gap:7px;min-height:22px;margin-left:10px;font-size:13px;font-weight:600;color:var(--pop)}.avis-result.success{color:#16804a}.avis-result.error{color:#b42318}
+.cmd-card,.game-cta{transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}.cmd-card:hover{box-shadow:0 12px 30px rgba(42,28,17,.08)}.game-cta:hover{transform:translateY(-2px);box-shadow:0 9px 22px rgba(42,28,17,.07)}
+@media(max-width:560px){.avis-grid{grid-template-columns:1fr}.avis-field.full{grid-column:auto}.avis-wrap{margin-top:20px}.avis-star{width:40px;height:40px}.avis-result{display:flex;margin:10px 0 0}}
+@media(prefers-reduced-motion:reduce){.cmd-card,.game-cta,.avis-star,.avis-submit{transition:none}}
+</style>
+<section class="avis-wrap" id="laisser-un-avis">
+  <form id="avis-form" class="avis-card">
+    <div class="avis-kicker"><i class="bi bi-stars"></i> Votre retour compte</div>
+    <h2 class="avis-title">Un bon moment chez OASIS LOUNGE BAR&nbsp;?</h2>
+    <p class="avis-copy">Partagez votre expérience avec notre équipe. Votre avis reste privé</p>
+    <div class="avis-grid">
+      <div class="avis-field full"><label>Votre note <span style="color:var(--pop)">*</span></label><div class="avis-stars" role="radiogroup" aria-label="Votre note sur cinq">
+        @for($star = 1; $star <= 5; $star++)<button class="avis-star" type="button" data-rating="{{ $star }}" role="radio" aria-checked="false" aria-label="{{ $star }} étoile{{ $star > 1 ? 's' : '' }}">★</button>@endfor
+        <span class="avis-rating-label" id="avis-rating-label">Choisissez une note</span>
+      </div><input id="avis-etoiles" type="hidden" value="" required></div>
+      <div class="avis-field"><label for="avis-nom">Votre nom <small>facultatif</small></label><input class="avis-input" id="avis-nom" maxlength="120" autocomplete="name" placeholder="Ex. Marie"></div>
+      <div class="avis-field"><label for="avis-telephone">Téléphone <small>facultatif</small></label><input class="avis-input" id="avis-telephone" type="tel" maxlength="30" autocomplete="tel" inputmode="tel" placeholder="Ex. +229 00 00 00 00"></div>
+      <div class="avis-field full"><label for="avis-commentaire">Votre commentaire <small>facultatif</small></label><textarea class="avis-input" id="avis-commentaire" maxlength="2000" rows="3" placeholder="Qu’avez-vous particulièrement apprécié ?"></textarea></div>
+      <div class="avis-field full"><div><button type="submit" class="avis-submit"><i class="bi bi-send"></i><span>Envoyer mon avis</span></button><span id="avis-result" class="avis-result" role="status" aria-live="polite"></span></div></div>
+    </div>
+  </form>
+</section>
+
 <script>
 const TBL  = '{{ $table->uuid }}';
 const MON  = '{{ $restaurant["monnaie"] }}';
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 const QTY_STEP = 0.5; /* pas de quantité : 0.5, 1, 1.5, 2, 2.5 … */
+
+const ratingNames = ['','Très décevant','Décevant','Correct','Très bien','Excellent'];
+document.querySelectorAll('.avis-star').forEach(button => button.addEventListener('click', () => {
+  const rating = Number(button.dataset.rating);
+  document.getElementById('avis-etoiles').value = rating;
+  document.getElementById('avis-rating-label').textContent = ratingNames[rating];
+  document.querySelectorAll('.avis-star').forEach(star => {
+    const active = Number(star.dataset.rating) <= rating;
+    star.classList.toggle('active', active);
+    star.setAttribute('aria-checked', Number(star.dataset.rating) === rating ? 'true' : 'false');
+  });
+}));
+
+document.getElementById('avis-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const result = document.getElementById('avis-result');
+  const rating = document.getElementById('avis-etoiles').value;
+  if (!rating) { result.textContent = 'Choisissez une note pour continuer.'; result.className = 'avis-result error'; return; }
+  const submit = event.target.querySelector('.avis-submit');
+  submit.disabled = true; submit.querySelector('span').textContent = 'Envoi en cours…';
+  try {
+    const response = await fetch('{{ route('menu.avis.store') }}', {
+      method: 'POST', headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':CSRF},
+      body: JSON.stringify({table_uuid:TBL, etoiles:rating, nom:document.getElementById('avis-nom').value, telephone:document.getElementById('avis-telephone').value, commentaire:document.getElementById('avis-commentaire').value})
+    });
+    const data = await response.json();
+    result.textContent = data.message || 'Impossible d’envoyer votre avis.';
+    result.className = 'avis-result ' + (response.ok ? 'success' : 'error');
+    if (response.ok) {
+      event.target.reset(); document.getElementById('avis-etoiles').value = ''; document.getElementById('avis-rating-label').textContent = 'Choisissez une note';
+      document.querySelectorAll('.avis-star').forEach(star => { star.classList.remove('active'); star.setAttribute('aria-checked', 'false'); });
+      submit.querySelector('span').textContent = 'Avis envoyé'; return;
+    }
+  } catch (error) { result.textContent = 'Erreur réseau. Réessayez.'; result.className = 'avis-result error'; }
+  submit.disabled = false; submit.querySelector('span').textContent = 'Envoyer mon avis';
+});
 
 /* ── HELPERS QUANTITÉS DÉCIMALES ── */
 function round05(v){

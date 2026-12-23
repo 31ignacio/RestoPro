@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Connexion · RestoPro</title>
+    <title>Connexion · OASIS LOUNGE BAR</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -553,7 +553,7 @@
         </div>
 
         <div class="header">
-            <h1>Bienvenue chez <span>RestoPro</span></h1>
+            <h1>Bienvenue chez <span>OASIS</span></h1>
             <p>Connectez-vous pour continuer</p>
         </div>
 
@@ -627,7 +627,7 @@
                     d="M6 2v7a2 2 0 0 0 1.5 1.9V22h2V10.9A2 2 0 0 0 11 9V2h-1.5v5.5H8.8V2H7.2v5.5H6.5V2zM17 2c-2 1-3.5 3.6-3.5 7 0 2 1 3.2 2.5 3.6V22h2z" />
             </svg>
         </div>
-        <p class="footer-text">RestoPro, votre partenaire restauration</p>
+        <p class="footer-text">OASIS LOUNGE BAR, votre partenaire restauration</p>
     </div>
 
     <script>

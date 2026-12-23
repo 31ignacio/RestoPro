@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\BusinessDay;
 use App\Models\Depense;
 use Illuminate\Http\Request;
 
@@ -27,23 +28,25 @@ class DepenseController extends Controller
 
     public function index()
     {
+        $businessToday = BusinessDay::today();
+        $businessDate = $businessToday->toDateString();
         $depenses = Depense::with('user')
             ->latest('date_depense')
             ->paginate(20);
 
         $stats = [
-            'total_jour'    => Depense::whereDate('date_depense', today())->sum('montant'),
-            'total_mois'    => Depense::whereMonth('date_depense', now()->month)
-                                ->whereYear('date_depense', now()->year)->sum('montant'),
-            'par_categorie' => Depense::whereMonth('date_depense', now()->month)
-                                ->whereYear('date_depense', now()->year)
+            'total_jour'    => Depense::whereDate('date_depense', $businessDate)->sum('montant'),
+            'total_mois'    => Depense::whereMonth('date_depense', $businessToday->month)
+                                ->whereYear('date_depense', $businessToday->year)->sum('montant'),
+            'par_categorie' => Depense::whereMonth('date_depense', $businessToday->month)
+                                ->whereYear('date_depense', $businessToday->year)
                                 ->selectRaw('categorie, SUM(montant) as total')
                                 ->groupBy('categorie')
                                 ->orderByDesc('total')
                                 ->get(),
         ];
 
-        return view('depenses.index', compact('depenses', 'stats'));
+        return view('depenses.index', compact('depenses', 'stats', 'businessDate'));
     }
 
     public function store(Request $request)

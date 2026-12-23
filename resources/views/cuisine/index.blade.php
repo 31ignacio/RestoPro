@@ -283,7 +283,10 @@ function buildCard(cmd) {
         return `${separator}
         <div class="item-line ${isOld ? 'item-line-old' : ''}">
             <div class="item-qty">${it.quantite}</div>
-            <div class="flex-grow-1">${escapeHtml(it.nom)}</div>
+            <div class="flex-grow-1">
+                ${it.pack_nom ? `<span class="badge text-bg-warning me-1">Pack : ${escapeHtml(it.pack_nom)}</span>` : ''}
+                ${escapeHtml(it.nom)}
+            </div>
             ${isOld ? `<small class="item-old-badge"><i class="bi bi-check2"></i> ${oldBadgeLabel(it.statut)}</small>` : ''}
             ${it.notes ? `<small class="text-muted">${escapeHtml(it.notes)}</small>` : ''}
         </div>`;
@@ -379,7 +382,7 @@ async function poll() {
 
         // Titre onglet
         const total = attente.length + cuisson.length;
-        document.title = total > 0 ? `(${total}) Cuisine — RestoPro` : 'Cuisine — RestoPro';
+        document.title = total > 0 ? `(${total}) Cuisine — OASIS LOUNGE BAR` : 'Cuisine — OASIS LOUNGE BAR';
 
         document.getElementById('last-update').textContent = new Date().toLocaleTimeString('fr-FR', {
             timeZone: 'Africa/Porto-Novo',
