@@ -5,6 +5,8 @@
 
 @section('content')
 
+@php $peutGererProduits = auth()->user()->hasPermission('products.manage'); @endphp
+
 {{-- ══ EN-TÊTE ══ --}}
 <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
     <div>
@@ -16,11 +18,13 @@
             @endif
         </small>
     </div>
+    @if($peutGererProduits)
     <button class="btn btn-dark px-4" onclick="openProduitModal()">
         <i class="bi bi-plus-lg me-2"></i>
         <span class="d-none d-sm-inline">Nouveau produit</span>
         <span class="d-sm-none">Nouveau</span>
     </button>
+    @endif
 </div>
 
 {{-- ══ FILTRES ══ --}}
@@ -118,7 +122,7 @@
         <div class="col-6 col-md-4 col-xl-3">
             <div class="prod-grid-card {{ !$p->disponible ? 'unavailable' : '' }}" id="gi-{{ $p->id }}">
                 <div class="pgc-img-wrap">
-                    <img src="{{ asset('produits/' . $p->photo) }}" alt="{{ $p->nom }}" class="pgc-img" loading="lazy">
+                    <img src="{{ $p->photo_url }}" alt="{{ $p->nom }}" class="pgc-img" loading="lazy">
                     <span class="pgc-cat-badge" style="background:{{ $p->categorie->couleur ?? '#6c757d' }}">
                         {{ $p->categorie->nom }}
                     </span>
@@ -129,6 +133,7 @@
                         <button class="pgc-action-btn" onclick="showProduitDetail({{ $p->id }})" title="Voir">
                             <i class="bi bi-eye"></i>
                         </button>
+                        @if($peutGererProduits)
                         <button class="pgc-action-btn" onclick="openProduitModal({{ $p->id }})" title="Modifier">
                             <i class="bi bi-pencil"></i>
                         </button>
@@ -136,6 +141,7 @@
                             onclick="deleteProduit({{ $p->id }}, '{{ addslashes($p->nom) }}')" title="Supprimer">
                             <i class="bi bi-trash"></i>
                         </button>
+                        @endif
                     </div>
                 </div>
                 <div class="pgc-body">
@@ -145,11 +151,13 @@
                     @endif
                     <div class="pgc-footer">
                         <div class="pgc-prix">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
+                        @if($peutGererProduits)
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox"
                                 {{ $p->disponible ? 'checked' : '' }}
                                 onchange="toggleDisponible({{ $p->id }}, this.checked)">
                         </div>
+                        @endif
                     </div>
                     @if($p->gerer_stock && $p->stock)
                     <div class="pgc-stock {{ $p->stock->isEnAlerte() ? 'alerte' : '' }}">
@@ -169,11 +177,11 @@
                 <p>{{ request()->hasAny(['search','categorie_id','disponible'])
                     ? 'Aucun produit ne correspond à vos critères.'
                     : 'Créez votre premier produit pour commencer.' }}</p>
-                @if(!request()->hasAny(['search','categorie_id','disponible']))
+                @if(!request()->hasAny(['search','categorie_id','disponible']) && $peutGererProduits)
                 <button class="btn btn-dark" onclick="openProduitModal()">
                     <i class="bi bi-plus-lg me-2"></i>Nouveau produit
                 </button>
-                @else
+                @elseif(request()->hasAny(['search','categorie_id','disponible']))
                 <a href="{{ route('Recette.index') }}" class="btn btn-outline-secondary">
                     <i class="bi bi-x-circle me-1"></i>Réinitialiser les filtres
                 </a>
@@ -197,7 +205,7 @@
         <div class="prod-row" id="li-{{ $p->id }}">
 
            <div class="prod-row-media">
-                <img src="{{ asset('produits/' . $p->photo) }}"
+                <img src="{{ $p->photo_url }}"
                      alt="{{ $p->nom }}"
                      class="prod-row-thumb">
             
@@ -227,15 +235,18 @@
 
             <div class="prod-row-side">
                 <div class="prod-row-price">{{ number_format(\App\Montant::entierSuperieur($p->prix), 0, ',', ' ') }} F</div>
+                @if($peutGererProduits)
                 <div class="form-check form-switch mb-0">
                     <input class="form-check-input" type="checkbox"
                         {{ $p->disponible ? 'checked' : '' }}
                         onchange="toggleDisponible({{ $p->id }}, this.checked)">
                 </div>
+                @endif
                 <div class="prod-row-actions">
                     <button class="tbl-action-btn" onclick="showProduitDetail({{ $p->id }})" title="Voir le détail">
                         <i class="bi bi-eye"></i>
                     </button>
+                    @if($peutGererProduits)
                     <button class="tbl-action-btn" onclick="openProduitModal({{ $p->id }})" title="Modifier">
                         <i class="bi bi-pencil"></i>
                     </button>
@@ -243,6 +254,7 @@
                         onclick="deleteProduit({{ $p->id }}, '{{ addslashes($p->nom) }}')" title="Supprimer">
                         <i class="bi bi-trash"></i>
                     </button>
+                    @endif
                 </div>
             </div>
         </div>
@@ -253,11 +265,11 @@
             <p>{{ request()->hasAny(['search','categorie_id','disponible'])
                 ? 'Aucun produit ne correspond à vos critères.'
                 : 'Créez votre premier produit pour commencer.' }}</p>
-            @if(!request()->hasAny(['search','categorie_id','disponible']))
+            @if(!request()->hasAny(['search','categorie_id','disponible']) && $peutGererProduits)
             <button class="btn btn-dark" onclick="openProduitModal()">
                 <i class="bi bi-plus-lg me-2"></i>Nouveau produit
             </button>
-            @else
+            @elseif(request()->hasAny(['search','categorie_id','disponible']))
             <a href="{{ route('Recette.index') }}" class="btn btn-outline-secondary">
                 <i class="bi bi-x-circle me-1"></i>Réinitialiser
             </a>
@@ -296,7 +308,7 @@
                             <div class="photo-upload-zone" id="photo-zone"
                                 onclick="document.getElementById('prod_photo').click()">
                                 <img id="prod_photo_preview"
-                                    src="{{  asset('produits/' . $p->photo) }}"
+                                    src="{{ asset('images/default-product.svg') }}"
                                     style="display:none;width:100%;height:100%;object-fit:cover;border-radius:12px">
                                 <div id="photo-placeholder">
                                     <i class="bi bi-camera d-block fs-2 mb-2 opacity-50"></i>
@@ -615,6 +627,7 @@
 <script>
 const produitModal       = new bootstrap.Modal('#produitModal');
 const produitDetailModal = new bootstrap.Modal('#produitDetailModal');
+const peutGererProduits = @json($peutGererProduits);
 document.getElementById('prod_gerer_stock').addEventListener('change', function () {
     document.getElementById('prod_stock_fields').classList.toggle('d-none', !this.checked);
 });
@@ -728,7 +741,7 @@ function openProduitModal(id = null) {
             document.getElementById('desc-chars').textContent = textarea.value.length;
             setTimeout(() => autoResize(textarea), 50);
 
-            // photo_url gère déjà le fallback côté serveur (pas de photo -> no-photo.png)
+            // photo_url gère le fallback pour les produits sans image.
             if (d.photo_url) {
                 const prev = document.getElementById('prod_photo_preview');
                 prev.src = d.photo_url;
@@ -827,7 +840,7 @@ function showProduitDetail(id) {
 
         document.getElementById('produitDetailBody').innerHTML = `
             <div class="text-center mb-4">
-                <img src="${d.photo}"
+                <img src="${d.photo_url}"
                     style="width:100px;height:100px;border-radius:16px;object-fit:cover;box-shadow:0 4px 20px rgba(0,0,0,.12)">
                 <h5 class="fw-bold mt-3 mb-1">${d.nom}</h5>
                 <span style="background:${couleur}20;color:${couleur};padding:3px 12px;border-radius:20px;font-size:12px;font-weight:600">
@@ -868,12 +881,12 @@ function showProduitDetail(id) {
                 : ''}
 
             <div class="d-flex gap-2 mt-3">
-                <button class="btn btn-outline-dark flex-fill" onclick="produitDetailModal.hide();openProduitModal(${d.id})">
+                ${peutGererProduits ? `<button class="btn btn-outline-dark flex-fill" onclick="produitDetailModal.hide();openProduitModal(${d.id})">
                     <i class="bi bi-pencil me-1"></i>Modifier
                 </button>
                 <button class="btn btn-outline-danger" onclick="produitDetailModal.hide();deleteProduit(${d.id},'${nomEsc}')">
                     <i class="bi bi-trash"></i>
-                </button>
+                </button>` : ''}
             </div>`;
     });
 }

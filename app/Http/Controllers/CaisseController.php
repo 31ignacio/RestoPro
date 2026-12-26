@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 use App\Montant;
 use App\BusinessDay;
 use App\StockService;
-use App\Models\{Commande, Paiement, Stock, MouvementStock, Parametre};
+use App\Models\{Categorie, Commande, Paiement, Produit, Stock, MouvementStock, Parametre};
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class CaisseController extends Controller
 {
@@ -28,8 +30,10 @@ class CaisseController extends Controller
         ];
 
         $monnaie = Parametre::get('monnaie_symbole', 'F');
+        $produits = Produit::orderBy('nom')->get(['id', 'nom']);
+        $categories = Categorie::orderBy('ordre')->orderBy('nom')->get(['id', 'nom']);
 
-        return view('caisse.index', compact('commandes_pretes', 'stats_jour', 'monnaie', 'businessDate'));
+        return view('caisse.index', compact('commandes_pretes', 'stats_jour', 'monnaie', 'businessDate', 'produits', 'categories'));
     }
 
     public function historique(Request $request)
@@ -57,11 +61,16 @@ class CaisseController extends Controller
         // ✅ Retourner JSON si demandé via AJAX
         if ($request->expectsJson() || $request->has('json')) {
             $paiements = $query->get();
+            $totauxParMode = $paiements->groupBy('mode')->map(
+                fn ($paiementsDuMode) => $paiementsDuMode->sum('montant_du')
+            );
             return response()->json([
                 'paiements' => $paiements,
                 'stats'     => [
-                    'total' => $paiements->sum('montant_du'),
-                    'count' => $paiements->count(),
+                    'total'               => $paiements->sum('montant_du'),
+                    'count'               => $paiements->count(),
+                    'total_especes'       => $totauxParMode->get('especes', 0),
+                    'total_mobile_money'  => $totauxParMode->get('mobile_money', 0),
                 ],
             ]);
         }
@@ -76,6 +85,93 @@ class CaisseController extends Controller
         ];
 
         return view('caisse.historique', compact('paiements', 'monnaie', 'restaurant', 'debut', 'fin'));
+    }
+
+    public function produitsVendus(Request $request)
+    {
+        $filters = $this->validateProductSalesFilters($request);
+        return response()->json($this->productSalesReport($filters));
+    }
+
+    public function exporterProduitsVendusPdf(Request $request)
+    {
+        $filters = $this->validateProductSalesFilters($request);
+        $report = $this->productSalesReport($filters);
+        $categorie = isset($filters['categorie_id']) ? Categorie::find($filters['categorie_id']) : null;
+        $produit = isset($filters['produit_id']) ? Produit::find($filters['produit_id']) : null;
+        $monnaie = Parametre::get('monnaie_symbole', 'F');
+        $filename = "ventes-produits-{$filters['debut']}-{$filters['fin']}.pdf";
+
+        return Pdf::loadView('caisse.rapport-produits-pdf', compact(
+            'report',
+            'filters',
+            'categorie',
+            'produit',
+            'monnaie'
+        ))->setPaper('a4', 'portrait')->download($filename);
+    }
+
+    private function validateProductSalesFilters(Request $request): array
+    {
+        return $request->validate([
+            'debut' => 'required|date_format:Y-m-d',
+            'fin' => 'required|date_format:Y-m-d|after_or_equal:debut',
+            'produit_id' => 'nullable|integer|exists:produits,id',
+            'categorie_id' => 'nullable|integer|exists:categories,id',
+        ]);
+    }
+
+    private function productSalesReport(array $filters): array
+    {
+        $ventes = DB::table('commande_items')
+            ->join('produits', 'produits.id', '=', 'commande_items.produit_id')
+            ->join('categories', 'categories.id', '=', 'produits.categorie_id')
+            ->whereIn('commande_items.commande_id', function ($query) use ($filters) {
+                $query->select('commande_id')->from('paiements');
+                BusinessDay::constrain($query, 'created_at', $filters['debut'], $filters['fin']);
+            })
+            ->when($filters['categorie_id'] ?? null, fn ($query, $categorieId) =>
+                $query->where('categories.id', $categorieId)
+            )
+            ->when($filters['produit_id'] ?? null, fn ($query, $produitId) =>
+                $query->where('produits.id', $produitId)
+            )
+            ->select(
+                'categories.id as categorie_id',
+                'categories.nom as categorie',
+                'produits.id',
+                'produits.nom',
+                DB::raw('SUM(commande_items.quantite) as quantite'),
+                DB::raw('SUM(commande_items.sous_total) as ca'),
+                DB::raw('COUNT(DISTINCT commande_items.commande_id) as commandes')
+            )
+            ->groupBy('categories.id', 'categories.nom', 'produits.id', 'produits.nom')
+            ->orderBy('categories.nom')
+            ->orderBy('produits.nom')
+            ->get();
+
+        $caBoissons = $ventes
+            ->filter(fn ($produit) => $this->categorieEstBoisson($produit->categorie))
+            ->sum('ca');
+        $caTotal = $ventes->sum('ca');
+
+        return [
+            'produits' => $ventes,
+            'stats' => [
+                'quantite' => $ventes->sum('quantite'),
+                'produits' => $ventes->count(),
+                'ca' => $caTotal,
+                'ca_repas' => $caTotal - $caBoissons,
+                'ca_boissons' => $caBoissons,
+            ],
+        ];
+    }
+
+    private function categorieEstBoisson(string $categorie): bool
+    {
+        $nom = Str::ascii(mb_strtolower($categorie));
+
+        return preg_match('/cocktail|glace|jus|energ|vin|alcool|biere\s*pression/', $nom) === 1;
     }
 
     public function detailPaiement(Paiement $paiement)

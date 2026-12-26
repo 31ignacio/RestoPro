@@ -94,17 +94,30 @@ Route::middleware(['auth', 'actif'])->group(function () {
         Route::patch('hebergement/chambres/{room}/toggle', [App\Http\Controllers\RoomController::class, 'toggle'])->name('rooms.toggle');
     });
 
+    Route::middleware('permission:products.view,products.manage')->group(function () {
+        Route::resource('produits', App\Http\Controllers\ProduitController::class)
+            ->only(['index', 'show']);
+        Route::resource('Recette', App\Http\Controllers\ProduitController::class)
+            ->only(['index', 'show'])
+            ->parameters(['Recette' => 'produit']);
+    });
+
+    Route::middleware('permission:products.manage')->group(function () {
+        Route::resource('produits', App\Http\Controllers\ProduitController::class)
+            ->only(['store', 'update', 'destroy']);
+        Route::patch('produits/{produit}/toggle', [ProduitController::class, 'toggleDisponible'])->name('produits.toggle');
+        Route::resource('Recette', App\Http\Controllers\ProduitController::class)
+            ->only(['store', 'update', 'destroy'])
+            ->parameters(['Recette' => 'produit']);
+        Route::patch('Recette/{produit}/toggle', [ProduitController::class, 'toggleDisponible'])->name('Recette.toggle');
+    });
+
     Route::middleware('permission:catalogue.manage')->group(function () {
         // ✅ clients/search AVANT le resource pour éviter le conflit avec {client}
         Route::get('clients/search',
             [App\Http\Controllers\ClientController::class, 'search']
         )->name('clients.search');
 
-        // Route::resource('categories', App\Http\Controllers\CategorieController::class);
-        Route::resource('produits', App\Http\Controllers\ProduitController::class);
-        Route::patch('produits/{produit}/toggle', [ProduitController::class, 'toggleDisponible'])->name('produits.toggle');
-        Route::resource('Recette', App\Http\Controllers\ProduitController::class)->parameters(['Recette' => 'produit']);
-        Route::patch('Recette/{produit}/toggle', [ProduitController::class, 'toggleDisponible'])->name('Recette.toggle');
         Route::resource('clients',    App\Http\Controllers\ClientController::class);
         Route::resource('depenses',   App\Http\Controllers\DepenseController::class);
 
@@ -119,10 +132,19 @@ Route::middleware(['auth', 'actif'])->group(function () {
         'rapports', [App\Http\Controllers\RapportController::class, 'index']
     )->name('rapports');
 
+    Route::middleware('permission:magasin.manage')->group(function () {
+        Route::get('magasin', [App\Http\Controllers\MagasinController::class, 'index'])->name('magasin.index');
+        Route::post('magasin/mouvements', [App\Http\Controllers\MagasinController::class, 'storeMovement'])->name('magasin.mouvements.store');
+        Route::get('magasin/etat/pdf', [App\Http\Controllers\MagasinController::class, 'exportEtatPdf'])->name('magasin.etat.pdf');
+        Route::get('magasin/export/pdf', [App\Http\Controllers\MagasinController::class, 'exportPdf'])->name('magasin.export.pdf');
+    });
+
     Route::middleware('permission:stocks.manage')->group(function () {
         Route::post('stocks/entree', [App\Http\Controllers\StockController::class, 'entree'])->name('stocks.entree');
         Route::post('stocks/sortie', [App\Http\Controllers\StockController::class, 'sortie'])->name('stocks.sortie');
         Route::get('stocks', [App\Http\Controllers\StockController::class, 'index'])->name('stocks.index');
+        Route::get('stocks/etat/pdf', [App\Http\Controllers\StockController::class, 'exportEtatPdf'])->name('stocks.etat.pdf');
+        Route::get('stocks/mouvements/pdf', [App\Http\Controllers\StockController::class, 'exportMouvementsPdf'])->name('stocks.mouvements.pdf');
         Route::get('stocks/{stock}', [App\Http\Controllers\StockController::class, 'show'])->name('stocks.show');
         Route::patch('stocks/{stock}/seuil', [App\Http\Controllers\StockController::class, 'ajusterSeuil'])->name('stocks.seuil');
     });
@@ -158,6 +180,8 @@ Route::middleware(['auth', 'actif'])->group(function () {
         Route::get('/',                          [App\Http\Controllers\CaisseController::class, 'index'])->name('index');
         Route::get('pretes',                     [App\Http\Controllers\CaisseController::class, 'commandesPretes'])->name('pretes');
         Route::get('historique',                 [App\Http\Controllers\CaisseController::class, 'historique'])->name('historique');
+        Route::get('produits-vendus/pdf',        [App\Http\Controllers\CaisseController::class, 'exporterProduitsVendusPdf'])->name('produits-vendus.pdf');
+        Route::get('produits-vendus',            [App\Http\Controllers\CaisseController::class, 'produitsVendus'])->name('produits-vendus');
         Route::get('historique/{paiement}',      [App\Http\Controllers\CaisseController::class, 'detailPaiement'])->name('paiement.detail');
         Route::post('encaisser/{commande}',      [App\Http\Controllers\CaisseController::class, 'encaisser'])->name('encaisser');
     });

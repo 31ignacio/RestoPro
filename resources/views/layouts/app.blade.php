@@ -517,16 +517,21 @@
         @endif
 
         {{-- CATALOGUE --}}
-        @if(auth()->user()->hasPermission('catalogue.manage'))
+        @if(auth()->user()->hasPermission('catalogue.manage') || auth()->user()->hasPermission('products.view') || auth()->user()->hasPermission('products.manage'))
         <div class="sidebar-section">Catalogue</div>
+        @if(auth()->user()->hasPermission('catalogue.manage'))
         <a href="{{ route('categories.index') }}" title="Catégories"
             class="nav-link-item {{ request()->routeIs('categories.*') ? 'active' : '' }}">
             <i class="bi bi-tag"></i> <span class="nav-text">Catégories</span>
         </a>
+        @endif
+        @if(auth()->user()->hasPermission('products.view') || auth()->user()->hasPermission('products.manage'))
         <a href="{{ route('Recette.index') }}" title="Produits"
             class="nav-link-item {{ request()->routeIs('produits.*') ? 'active' : '' }}">
             <i class="bi bi-bag"></i> <span class="nav-text">Produits</span>
         </a>
+        @endif
+        @if(auth()->user()->hasPermission('catalogue.manage'))
         <a href="{{ route('packs.index') }}" title="Packs"
             class="nav-link-item {{ request()->routeIs('packs.*') ? 'active' : '' }}">
             <i class="bi bi-boxes"></i> <span class="nav-text">Packs</span>
@@ -536,14 +541,21 @@
             <i class="bi bi-people"></i> <span class="nav-text">Clients</span>
         </a>
         @endif
+        @endif
 
         {{-- GESTION --}}
-        @if(auth()->user()->hasPermission('stocks.manage') || auth()->user()->hasPermission('catalogue.manage'))
+        @if(auth()->user()->hasPermission('stocks.manage') || auth()->user()->hasPermission('magasin.manage') || auth()->user()->hasPermission('catalogue.manage'))
         <div class="sidebar-section">Gestion</div>
         @if(auth()->user()->hasPermission('stocks.manage'))
-        <a href="{{ route('stocks.index') }}" title="Stock"
+        <a href="{{ route('stocks.index') }}" title="Stock ventes"
             class="nav-link-item {{ request()->routeIs('stocks.*') ? 'active' : '' }}">
-            <i class="bi bi-box-seam"></i> <span class="nav-text">Stock</span>
+            <i class="bi bi-box-seam"></i> <span class="nav-text">Stock ventes</span>
+        </a>
+        @endif
+        @if(auth()->user()->hasPermission('magasin.manage'))
+        <a href="{{ route('magasin.index') }}" title="Gestion magasin"
+            class="nav-link-item {{ request()->routeIs('magasin.*') ? 'active' : '' }}">
+            <i class="bi bi-boxes"></i> <span class="nav-text">Gestion magasin</span>
         </a>
         @endif
         @if(auth()->user()->hasPermission('catalogue.manage'))

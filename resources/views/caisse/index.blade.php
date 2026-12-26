@@ -14,6 +14,9 @@
             <i class="bi bi-clock-history me-2"></i>Historique
             <span class="badge bg-secondary ms-1">{{ $stats_jour['nb_encais'] }}</span>
         </button>
+        <button class="caisse-nav-btn" id="tab-produits-btn" onclick="switchCaisseTab('produits', this)">
+            <i class="bi bi-box-seam me-2"></i>Produits vendus
+        </button>
     </div>
 
     {{-- ══════════════════════════════════════
@@ -346,14 +349,14 @@
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card">
-                    <div class="stat-label">Ticket moyen</div>
-                    <div class="stat-value" id="hist-moy">—</div>
+                    <div class="stat-label">Total espèces</div>
+                    <div class="stat-value" id="hist-especes">—</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card">
-                    <div class="stat-label">Mode dominant</div>
-                    <div class="stat-value" id="hist-mode-dom">—</div>
+                    <div class="stat-label">Total Mobile Money</div>
+                    <div class="stat-value" id="hist-mobile">—</div>
                 </div>
             </div>
         </div>
@@ -393,6 +396,138 @@
                     <i class="bi bi-receipt-cutoff"></i>
                     <h6>Aucune transaction</h6>
                     <p>Aucun encaissement sur cette période.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ══════════════════════════════════════
+        ONGLET PRODUITS VENDUS
+    ══════════════════════════════════════ --}}
+    <div id="tab-produits" style="display:none">
+        <div class="filtre-bar mb-4">
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-500 mb-1"
+                        style="font-size:11px;text-transform:uppercase;color:#9299a8">Du</label>
+                    <input type="date" id="produits-debut" class="form-control form-control-sm"
+                        value="{{ $businessDate }}">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-500 mb-1"
+                        style="font-size:11px;text-transform:uppercase;color:#9299a8">Au</label>
+                    <input type="date" id="produits-fin" class="form-control form-control-sm"
+                        value="{{ $businessDate }}">
+                </div>
+                <div class="col-12 col-md-2">
+                    <label class="form-label fw-500 mb-1"
+                        style="font-size:11px;text-transform:uppercase;color:#9299a8">Catégorie</label>
+                    <select id="produits-categorie" class="form-select form-select-sm">
+                        <option value="">Toutes les catégories</option>
+                        @foreach ($categories as $categorie)
+                            <option value="{{ $categorie->id }}">{{ $categorie->nom }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-12 col-md-2">
+                    <label class="form-label fw-500 mb-1"
+                        style="font-size:11px;text-transform:uppercase;color:#9299a8">Produit</label>
+                    <select id="produits-filtre" class="form-select form-select-sm">
+                        <option value="">Tous les produits</option>
+                        @foreach ($produits as $produit)
+                            <option value="{{ $produit->id }}">{{ $produit->nom }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-12 col-md-auto">
+                    <label class="form-label mb-1 d-block" style="font-size:11px;color:transparent">.</label>
+                    <div class="d-flex gap-1">
+                        @foreach (['today' => 'Auj.', 'week' => 'Semaine', 'month' => 'Mois'] as $p => $l)
+                            <button class="btn btn-sm btn-outline-secondary produit-period-btn {{ $p === 'today' ? 'active' : '' }}"
+                                onclick="setPeriodProduits('{{ $p }}', this)">
+                                {{ $l }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+                <div class="col-12 col-md-auto ms-md-auto">
+                    <label class="form-label mb-1 d-block" style="font-size:11px;color:transparent">.</label>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-dark btn-sm px-3" onclick="chargerProduitsVendus()">
+                            <i class="bi bi-funnel me-1"></i>Filtrer
+                        </button>
+                        <button class="btn btn-outline-dark btn-sm px-3" onclick="exporterProduitsVendusPdf()">
+                            <i class="bi bi-file-earmark-pdf me-1"></i>Exporter PDF
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-label">Quantité vendue</div>
+                    <div class="stat-value" id="produits-total-quantite">—</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-label">Produits concernés</div>
+                    <div class="stat-value" id="produits-nb">—</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-label">CA total</div>
+                    <div class="stat-value" id="produits-ca-total">—</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-label">CA repas</div>
+                    <div class="stat-value" id="produits-ca-repas">—</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-label">CA boissons</div>
+                    <div class="stat-value" id="produits-ca-boissons">—</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header d-flex align-items-center justify-content-between py-3 px-4">
+                <span class="fw-bold"><i class="bi bi-box-seam me-2"></i>Ventes par produit</span>
+                <span class="text-muted" style="font-size:13px" id="produits-count-label">—</span>
+            </div>
+            <div class="card-body p-0">
+                <div id="produits-loading" class="text-center py-5">
+                    <div class="spinner-border text-secondary"></div>
+                    <div class="text-muted mt-2" style="font-size:13px">Chargement...</div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 d-none" id="produits-table">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Catégorie</th>
+                                <th>Produit</th>
+                                <th class="text-end">Quantité vendue</th>
+                                <th class="text-end">CA</th>
+                                <th class="text-end pe-4">Commandes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="produits-tbody"></tbody>
+                    </table>
+                </div>
+                <div id="produits-empty" class="empty-state d-none">
+                    <i class="bi bi-box-seam"></i>
+                    <h6>Aucune vente</h6>
+                    <p>Aucun produit vendu sur cette période.</p>
                 </div>
             </div>
         </div>
@@ -462,6 +597,7 @@
 @endsection
 
 @push('styles')
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <style>
         .fw-500 {
             font-weight: 500;
@@ -1056,10 +1192,26 @@
                 gap: 2px;
             }
         }
+        .select2-container { width: 100% !important; }
+        .select2-container--default .select2-selection--single {
+            border: 1px solid #dee2e6 !important;
+            border-radius: 6px !important;
+            height: 31px !important;
+            padding: 2px 8px !important;
+            font-size: 13px !important;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__rendered {
+            line-height: 25px !important;
+            color: #212529 !important;
+            padding: 0 !important;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__arrow { height: 29px !important; }
+        .select2-dropdown { border: 1px solid #dee2e6 !important; font-size: 13px !important; }
     </style>
 @endpush
 
 @push('scripts')
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script>
         // ══════════════════════════════════════════════════════
         // CONFIG
@@ -1129,7 +1281,29 @@
             btn.classList.add('active');
             document.getElementById('tab-caisse').style.display = tab === 'caisse' ? '' : 'none';
             document.getElementById('tab-historique').style.display = tab === 'historique' ? '' : 'none';
+            document.getElementById('tab-produits').style.display = tab === 'produits' ? '' : 'none';
             if (tab === 'historique') chargerHistorique();
+            if (tab === 'produits') {
+                initProduitsFilters();
+                chargerProduitsVendus();
+            }
+        }
+
+        let produitsFiltersInitialized = false;
+
+        function initProduitsFilters() {
+            if (produitsFiltersInitialized) return;
+            $('#produits-categorie').select2({
+                placeholder: 'Toutes les catégories',
+                allowClear: true,
+                width: '100%',
+            });
+            $('#produits-filtre').select2({
+                placeholder: 'Tous les produits',
+                allowClear: true,
+                width: '100%',
+            });
+            produitsFiltersInitialized = true;
         }
 
         // ══════════════════════════════════════════════════════
@@ -1885,26 +2059,110 @@
         function _updateHistKpis(stats, paiements = []) {
             const ca = num(stats?.total ?? paiements.reduce((s, p) => s + num(p.montant_du), 0));
             const nb = num(stats?.count ?? paiements.length);
-            const moy = nb > 0 ? ca / nb : 0;
+            const totalEspeces = num(stats?.total_especes ?? paiements
+                .filter(p => p.mode === 'especes')
+                .reduce((s, p) => s + num(p.montant_du), 0));
+            const totalMobile = num(stats?.total_mobile_money ?? paiements
+                .filter(p => p.mode === 'mobile_money')
+                .reduce((s, p) => s + num(p.montant_du), 0));
 
             document.getElementById('hist-ca').textContent = montantEntier(ca).toLocaleString('fr') + ' ' + MONNAIE;
             document.getElementById('hist-nb').textContent = nb;
-            document.getElementById('hist-moy').textContent = montantEntier(moy).toLocaleString('fr') + ' ' + MONNAIE;
+            document.getElementById('hist-especes').textContent =
+                montantEntier(totalEspeces).toLocaleString('fr') + ' ' + MONNAIE;
+            document.getElementById('hist-mobile').textContent =
+                montantEntier(totalMobile).toLocaleString('fr') + ' ' + MONNAIE;
+        }
 
-            if (paiements.length > 0) {
-                const modes = {};
-                paiements.forEach(p => {
-                    modes[p.mode] = (modes[p.mode] ?? 0) + 1;
-                });
-                const dom = Object.entries(modes).sort((a, b) => b[1] - a[1])[0];
-                const modeLabels = {
-                    especes: 'Espèces',
-                    mobile_money: 'Mobile Money',
-                    carte: 'Carte'
-                };
-                document.getElementById('hist-mode-dom').textContent =
-                    modeLabels[dom?.[0]] ?? dom?.[0] ?? '—';
+        function setPeriodProduits(period, btn) {
+            document.querySelectorAll('.produit-period-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const today = parseBusinessDate(BUSINESS_TODAY);
+            const debut = document.getElementById('produits-debut');
+            const fin = document.getElementById('produits-fin');
+
+            if (period === 'today') {
+                debut.value = fin.value = BUSINESS_TODAY;
+            } else if (period === 'week') {
+                const monday = new Date(today);
+                monday.setUTCDate(today.getUTCDate() - (today.getUTCDay() || 7) + 1);
+                debut.value = formatBusinessDate(monday);
+                fin.value = BUSINESS_TODAY;
+            } else if (period === 'month') {
+                debut.value = formatBusinessDate(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)));
+                fin.value = BUSINESS_TODAY;
             }
+        }
+
+        async function chargerProduitsVendus() {
+            const debut = document.getElementById('produits-debut').value;
+            const fin = document.getElementById('produits-fin').value;
+            const produit = document.getElementById('produits-filtre').value;
+            const categorie = document.getElementById('produits-categorie').value;
+
+            document.getElementById('produits-loading').style.display = '';
+            document.getElementById('produits-table').classList.add('d-none');
+            document.getElementById('produits-empty').classList.add('d-none');
+
+            try {
+                const params = new URLSearchParams({ debut, fin });
+                if (produit) params.set('produit_id', produit);
+                if (categorie) params.set('categorie_id', categorie);
+
+                const response = await fetch(`/caisse/produits-vendus?${params}`, {
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+                if (!response.ok) throw new Error('Erreur de chargement des ventes produits.');
+                const data = await response.json();
+
+                document.getElementById('produits-loading').style.display = 'none';
+                document.getElementById('produits-total-quantite').textContent =
+                    num(data.stats?.quantite).toLocaleString('fr');
+                document.getElementById('produits-nb').textContent = num(data.stats?.produits);
+                document.getElementById('produits-ca-total').textContent =
+                    montantEntier(data.stats?.ca).toLocaleString('fr') + ' ' + MONNAIE;
+                document.getElementById('produits-ca-repas').textContent =
+                    montantEntier(data.stats?.ca_repas).toLocaleString('fr') + ' ' + MONNAIE;
+                document.getElementById('produits-ca-boissons').textContent =
+                    montantEntier(data.stats?.ca_boissons).toLocaleString('fr') + ' ' + MONNAIE;
+                document.getElementById('produits-count-label').textContent =
+                    `${data.produits.length} produit(s)`;
+
+                if (data.produits.length === 0) {
+                    document.getElementById('produits-empty').classList.remove('d-none');
+                    return;
+                }
+
+                document.getElementById('produits-tbody').innerHTML = data.produits.map(produit => `
+                    <tr>
+                        <td class="ps-4">${escapeTicketText(produit.categorie)}</td>
+                        <td class="fw-semibold">${escapeTicketText(produit.nom)}</td>
+                        <td class="text-end fw-bold">${num(produit.quantite).toLocaleString('fr')}</td>
+                        <td class="text-end">${montantEntier(produit.ca).toLocaleString('fr')} ${MONNAIE}</td>
+                        <td class="text-end pe-4">${num(produit.commandes).toLocaleString('fr')}</td>
+                    </tr>`).join('');
+                document.getElementById('produits-table').classList.remove('d-none');
+            } catch (e) {
+                document.getElementById('produits-loading').style.display = 'none';
+                document.getElementById('produits-empty').classList.remove('d-none');
+                toastr.error('Erreur chargement des ventes produits.');
+            }
+        }
+
+        function exporterProduitsVendusPdf() {
+            const params = new URLSearchParams({
+                debut: document.getElementById('produits-debut').value,
+                fin: document.getElementById('produits-fin').value
+            });
+            const produit = document.getElementById('produits-filtre').value;
+            const categorie = document.getElementById('produits-categorie').value;
+            if (produit) params.set('produit_id', produit);
+            if (categorie) params.set('categorie_id', categorie);
+
+            window.location.href = `/caisse/produits-vendus/pdf?${params}`;
         }
 
         // ══════════════════════════════════════════════════════

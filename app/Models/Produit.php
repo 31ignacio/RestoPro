@@ -12,6 +12,7 @@ class Produit extends Model {
 
     public function categorie()      { return $this->belongsTo(Categorie::class); }
     public function stock()          { return $this->hasOne(Stock::class); }
+    public function magasinStock()   { return $this->hasOne(MagasinStock::class); }
     public function commandeItems()  { return $this->hasMany(CommandeItem::class); }
 
   public function getPhotoUrlAttribute(): string
@@ -19,7 +20,7 @@ class Produit extends Model {
     if ($this->photo && file_exists(public_path('produits/' . $this->photo))) {
         return asset('produits/' . $this->photo);
     }
-    return asset('images/no-photo.png');
+    return asset('images/default-product.svg');
 }
 }
 

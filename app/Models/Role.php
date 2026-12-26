@@ -10,6 +10,7 @@ class Role extends Model
     private const IMPLIED_PERMISSIONS = [
         'orders.view' => ['orders.manage'],
         'hotel.view' => ['hotel.manage'],
+        'products.view' => ['products.manage'],
     ];
 
     protected $fillable = ['nom', 'label', 'permissions_configured'];
@@ -55,7 +56,8 @@ class Role extends Model
         return [
             'caissier' => [
                 'hotel.view', 'hotel.manage', 'hotel.housekeeping', 'rooms.manage',
-                'catalogue.manage', 'reports.view', 'stocks.manage', 'tables.manage',
+                'catalogue.manage', 'products.view', 'products.manage', 'reports.view',
+                'stocks.manage', 'magasin.manage', 'tables.manage',
                 'orders.view', 'cash.manage',
             ],
             'serveur' => ['tables.manage', 'orders.view', 'orders.manage'],
