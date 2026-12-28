@@ -134,6 +134,7 @@ Route::middleware(['auth', 'actif'])->group(function () {
 
     Route::middleware('permission:magasin.manage')->group(function () {
         Route::get('magasin', [App\Http\Controllers\MagasinController::class, 'index'])->name('magasin.index');
+        Route::post('magasin/produits', [App\Http\Controllers\MagasinController::class, 'storeProduct'])->name('magasin.produits.store');
         Route::post('magasin/mouvements', [App\Http\Controllers\MagasinController::class, 'storeMovement'])->name('magasin.mouvements.store');
         Route::get('magasin/etat/pdf', [App\Http\Controllers\MagasinController::class, 'exportEtatPdf'])->name('magasin.etat.pdf');
         Route::get('magasin/export/pdf', [App\Http\Controllers\MagasinController::class, 'exportPdf'])->name('magasin.export.pdf');

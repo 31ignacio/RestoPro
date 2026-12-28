@@ -133,7 +133,9 @@ button:focus-visible,a:focus-visible,.ifield:focus-visible{outline:2px solid var
 .desc-toggle summary::-webkit-details-marker{display:none}.desc-toggle summary i{font-size:10px;transition:transform .16s}.desc-toggle[open] summary i{transform:rotate(180deg)}
 .desc-toggle .desc-full{display:block;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere;color:var(--ink2);font-size:12px}
 .grillade-picker{display:none;max-width:820px;margin:22px auto 8px;padding:18px 16px;background:#fffaf0;border:1px solid #f1d99c;border-radius:18px;box-shadow:0 8px 22px rgba(117,82,18,.08);scroll-margin-top:150px}
-.grillade-picker.show{display:block}.grillade-picker-head{display:flex;align-items:center;gap:10px;margin-bottom:13px;color:#6b4e0a}.grillade-picker-head i{font-size:23px;color:#bd8a15}.grillade-picker-head strong,.grillade-picker-head small{display:block}.grillade-picker-head small{font-size:12px;color:#7c6a3a;margin-top:2px}
+.grillade-picker.show{display:block}.grillade-picker-head{display:flex;align-items:center;gap:10px;margin-bottom:13px;color:#6b4e0a}.grillade-picker-head>i{font-size:23px;color:#bd8a15}.grillade-picker-head strong,.grillade-picker-head small{display:block}.grillade-picker-head small{font-size:12px;color:#7c6a3a;margin-top:2px}
+.grillade-picker-toggle{margin-left:auto;white-space:nowrap;border:0;background:transparent;color:#7c6a3a;font-size:12px;font-weight:600;cursor:pointer}
+.grillade-options[hidden],.grillade-option[hidden]{display:none}
 .grillade-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}.grillade-option{display:flex;align-items:center;gap:8px;text-align:left;padding:10px;border:1px solid #eadfbf;background:#fff;border-radius:11px;color:#34312a;font-size:13px;cursor:pointer}.grillade-option b{margin-left:auto;color:#198754;font-size:10px}.grillade-option.selected{border-color:#c99c32;background:#fff8e5}.grillade-option .pick-check{display:grid;place-items:center;width:22px;height:22px;border:1px solid #d8cfb7;border-radius:7px;color:#fff}.grillade-option.selected .pick-check{background:#b58313;border-color:#b58313}.grillade-required{display:block;color:#a43b2b;margin-top:10px}
 .p-prix{font-size:15px;font-weight:700;color:var(--pop)}
 .p-old{font-size:12px;color:var(--ink3);text-decoration:line-through;margin-left:4px}
@@ -535,8 +537,14 @@ textarea.ifield{resize:none}
 @php $produitsAccompagnement = \App\AccompagnementGrillade::produitsAccompagnement(); @endphp
 @if($produitsAccompagnement->isNotEmpty())
 <section class="grillade-picker" id="grillade-picker">
-  <div class="grillade-picker-head"><i class="bi bi-check2-circle"></i><div><strong>Choisissez vos accompagnements ou garnitures</strong><small>Plusieurs choix possibles, inclus avec votre plat principal.</small></div></div>
-  <div class="grillade-options">
+  <div class="grillade-picker-head">
+    <i class="bi bi-check2-circle"></i><div><strong id="grillade-prompt">Choisissez vos accompagnements ou garnitures</strong><small>Plusieurs choix possibles, inclus avec votre plat principal.</small></div>
+    <button type="button" id="grillade-picker-toggle" class="grillade-picker-toggle"
+            aria-expanded="true" aria-controls="grillade-options" onclick="basculerAccompagnementsQr()">
+      <i class="bi bi-chevron-up"></i> Replier
+    </button>
+  </div>
+  <div class="grillade-options" id="grillade-options">
     @foreach($produitsAccompagnement as $accompagnement)
     <button type="button" class="grillade-option" data-pick-id="{{ $accompagnement->id }}" data-pair-kind="{{ \App\CategorieCommande::estGarniture($accompagnement->categorie?->nom) ? 'plat' : 'grillade' }}" onclick="toggleAccompagnementQr({{ $accompagnement->id }}, @js($accompagnement->nom), {{ \App\Montant::entierSuperieur($accompagnement->prix) }}, this)">
       <span class="pick-check"><i class="bi bi-plus"></i></span><span>{{ $accompagnement->nom }}</span><b>INCLUS</b>
@@ -647,6 +655,7 @@ textarea.ifield{resize:none}
 
 <script>
 const P={}, UUID='{{ $table->uuid }}', MON='{{ $restaurant["monnaie"] }}';
+let accompagnementsOuvertsQr=true;
 const GRILLADE_IDS=new Set(@json($grilladeProductIds->all()).map(String));
 const ACCOMP_IDS=new Set(@json($accompagnementProductIds->all()).map(String));
 const MAIN_KIND_BY_ID=new Map([...document.querySelectorAll('.prod[data-grillade="1"]')].map(el=>[el.id.replace('pc-',''),el.dataset.mainKind]));
@@ -734,7 +743,7 @@ function syncPairingPrices(){
   const hasGrillade=Object.keys(P).some(id=>GRILLADE_IDS.has(String(id))&&P[id].q>0);
   const kinds=new Set(Object.keys(P).filter(id=>GRILLADE_IDS.has(String(id))&&P[id].q>0).map(id=>MAIN_KIND_BY_ID.get(String(id))));
   const picker=document.getElementById('grillade-picker');
-  if(picker){picker.classList.toggle('show',hasGrillade);picker.querySelectorAll('[data-pick-id]').forEach(button=>{button.hidden=!kinds.has(button.dataset.pairKind);const selected=!!P[button.dataset.pickId];button.classList.toggle('selected',selected);button.querySelector('.pick-check').innerHTML=selected?'<i class="bi bi-check-lg"></i>':'<i class="bi bi-plus"></i>';});}
+  if(picker){picker.classList.toggle('show',hasGrillade);const options=document.getElementById('grillade-options');const toggle=document.getElementById('grillade-picker-toggle');options.hidden=!accompagnementsOuvertsQr;toggle.setAttribute('aria-expanded',String(accompagnementsOuvertsQr));toggle.innerHTML=accompagnementsOuvertsQr?'<i class="bi bi-chevron-up"></i> Replier':'<i class="bi bi-chevron-down"></i> Modifier';picker.querySelectorAll('[data-pick-id]').forEach(button=>{button.hidden=!kinds.has(button.dataset.pairKind);const selected=!!P[button.dataset.pickId];button.classList.toggle('selected',selected);button.querySelector('.pick-check').innerHTML=selected?'<i class="bi bi-check-lg"></i>':'<i class="bi bi-plus"></i>';});}
   document.querySelectorAll('[data-accomp-category],[data-accomp-pill]').forEach(el=>el.style.display='none');
   Object.values(P).forEach(item=>item.prix=ACCOMP_IDS.has(String(item.id))&&optionIncluseQr(item.id)?0:item.basePrix);
   document.querySelectorAll('[data-price-id]').forEach(el=>{
@@ -743,12 +752,18 @@ function syncPairingPrices(){
     el.textContent=free?'Inclus avec le plat principal':Math.ceil(price).toLocaleString('fr')+' '+MON;
   });
   const required=document.getElementById('grillade-required');if(required)required.hidden=accompagnementsCompletsQr();
+  const prompt=document.getElementById('grillade-prompt');if(prompt)prompt.hidden=Object.keys(P).some(id=>ACCOMP_IDS.has(String(id))&&P[id].q>0);
+}
+
+function basculerAccompagnementsQr(){
+  accompagnementsOuvertsQr=!accompagnementsOuvertsQr;
+  syncPairingPrices();
 }
 
 function toggleAccompagnementQr(id,nom,prix){
   id=String(id);
   if(P[id]){delete P[id];syncCard(id);}
-  else {P[id]={id:+id,nom,basePrix:+prix,prix:0,q:1};}
+  else {P[id]={id:+id,nom,basePrix:+prix,prix:0,q:1};accompagnementsOuvertsQr=false;}
   syncPairingPrices();syncBar();
 }
 

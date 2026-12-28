@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\MagasinProduit;
+use App\Models\MagasinProduitStock;
 use App\Models\Categorie;
-use App\Models\MagasinStock;
 use App\Models\Produit;
 use App\Models\Role;
 use App\Models\Stock;
@@ -19,19 +20,7 @@ class MagasinInventoryTest extends TestCase
     {
         $user = $this->admin();
         $produit = $this->produit();
-        $categorieEpicerie = Categorie::create([
-            'nom' => 'Épicerie',
-            'ordre' => 2,
-            'actif' => true,
-        ]);
-        Produit::create([
-            'categorie_id' => $categorieEpicerie->id,
-            'nom' => 'Riz',
-            'prix' => 800,
-            'disponible' => true,
-            'gerer_stock' => false,
-            'ordre' => 1,
-        ]);
+        $produitMagasin = $this->magasinProduit();
         $stockVentes = Stock::create([
             'produit_id' => $produit->id,
             'quantite' => 18,
@@ -44,11 +33,13 @@ class MagasinInventoryTest extends TestCase
             ->assertOk()
             ->assertSee('Gestion magasin')
             ->assertSee('Suivi indépendant des stocks de vente.')
-            ->assertSee('mg-button-pdf', false);
+            ->assertSee('mg-button-pdf', false)
+            ->assertSee('Jus de gingembre magasin')
+            ->assertDontSee('<div class="mg-product">Jus de gingembre</div>', false);
 
         $this->actingAs($user)
             ->post(route('magasin.mouvements.store'), [
-                'produit_id' => $produit->id,
+                'produit_id' => $produitMagasin->id,
                 'type' => 'entree',
                 'quantite' => '6.500',
                 'motif' => 'Réception fournisseur',
@@ -58,7 +49,7 @@ class MagasinInventoryTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('magasin.mouvements.store'), [
-                'produit_id' => $produit->id,
+                'produit_id' => $produitMagasin->id,
                 'type' => 'sortie',
                 'quantite' => '1.500',
                 'motif' => 'Utilisation magasin',
@@ -66,15 +57,15 @@ class MagasinInventoryTest extends TestCase
             ->assertRedirect(route('magasin.index'))
             ->assertSessionHas('success');
 
-        $this->assertDatabaseHas('magasin_stocks', [
-            'produit_id' => $produit->id,
+        $this->assertDatabaseHas('magasin_produit_stocks', [
+            'magasin_produit_id' => $produitMagasin->id,
             'quantite' => '5.000',
         ]);
         $this->assertDatabaseHas('stocks', [
             'id' => $stockVentes->id,
             'quantite' => '18.000',
         ]);
-        $this->assertDatabaseCount('mouvements_magasin', 2);
+        $this->assertDatabaseCount('mouvements_magasin_produits', 2);
 
         $this->actingAs($user)
             ->get(route('magasin.index', ['vue' => 'historique']))
@@ -82,7 +73,7 @@ class MagasinInventoryTest extends TestCase
             ->assertViewHas('sorties', fn ($quantite) => (float) $quantite === 1.5);
 
         $this->actingAs($user)
-            ->get(route('magasin.export.pdf', ['produit_id' => $produit->id]))
+            ->get(route('magasin.export.pdf', ['produit_id' => $produitMagasin->id]))
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
 
@@ -100,8 +91,8 @@ class MagasinInventoryTest extends TestCase
     public function test_magasin_rejects_a_stock_out_larger_than_its_balance(): void
     {
         $user = $this->admin();
-        $produit = $this->produit();
-        MagasinStock::create(['produit_id' => $produit->id, 'quantite' => 2]);
+        $produit = $this->magasinProduit();
+        MagasinProduitStock::create(['magasin_produit_id' => $produit->id, 'quantite' => 2]);
 
         $this->actingAs($user)
             ->from(route('magasin.index'))
@@ -113,31 +104,64 @@ class MagasinInventoryTest extends TestCase
             ->assertRedirect(route('magasin.index'))
             ->assertSessionHasErrors('quantite');
 
-        $this->assertDatabaseHas('magasin_stocks', [
-            'produit_id' => $produit->id,
+        $this->assertDatabaseHas('magasin_produit_stocks', [
+            'magasin_produit_id' => $produit->id,
             'quantite' => '2.000',
         ]);
-        $this->assertDatabaseCount('mouvements_magasin', 0);
+        $this->assertDatabaseCount('mouvements_magasin_produits', 0);
+    }
+
+    public function test_magasin_can_create_products_without_exposing_them_to_orders(): void
+    {
+        $user = $this->admin();
+
+        $this->actingAs($user)
+            ->post(route('magasin.produits.store'), [
+                'nom' => 'Riz magasin',
+            ])
+            ->assertRedirect(route('magasin.index'))
+            ->assertSessionHas('success');
+
+        $produit = MagasinProduit::where('nom', 'Riz magasin')->firstOrFail();
+        $this->assertDatabaseHas('magasin_produits', [
+            'id' => $produit->id,
+            'nom' => 'Riz magasin',
+        ]);
+        $this->assertDatabaseMissing('produits', ['nom' => 'Riz magasin']);
+
+        $this->actingAs($user)
+            ->get(route('magasin.index'))
+            ->assertOk()
+            ->assertSee('Riz magasin')
+            ->assertSee('value="'.$produit->id.'"', false);
+
+        $this->actingAs($user)
+            ->post(route('magasin.mouvements.store'), [
+                'produit_id' => $produit->id,
+                'type' => 'entree',
+                'quantite' => '4',
+            ])
+            ->assertRedirect(route('magasin.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('magasin_produit_stocks', [
+            'magasin_produit_id' => $produit->id,
+            'quantite' => '4.000',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('commandes.create'))
+            ->assertOk()
+            ->assertDontSee('Riz magasin')
+            ->assertSee('pairing-toggle', false);
     }
 
     public function test_product_list_is_paginated_and_history_can_open_with_a_date_range(): void
     {
         $user = $this->admin();
-        $categorie = Categorie::create([
-            'nom' => 'Épicerie',
-            'ordre' => 1,
-            'actif' => true,
-        ]);
 
         for ($index = 1; $index <= 13; $index++) {
-            Produit::create([
-                'categorie_id' => $categorie->id,
-                'nom' => sprintf('Produit %02d', $index),
-                'prix' => 500,
-                'disponible' => true,
-                'gerer_stock' => false,
-                'ordre' => $index,
-            ]);
+            MagasinProduit::create(['nom' => sprintf('Produit %02d', $index)]);
         }
 
         $this->actingAs($user)
@@ -201,5 +225,10 @@ class MagasinInventoryTest extends TestCase
             'gerer_stock' => true,
             'ordre' => 1,
         ]);
+    }
+
+    private function magasinProduit(): MagasinProduit
+    {
+        return MagasinProduit::create(['nom' => 'Jus de gingembre magasin']);
     }
 }

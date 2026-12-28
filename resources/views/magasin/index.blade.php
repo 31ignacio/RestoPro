@@ -649,6 +649,11 @@
         </div>
 
         <div class="mg-actions">
+            <button type="button" class="mg-button mg-button-secondary"
+                    data-bs-toggle="modal" data-bs-target="#produitMagasinModal">
+                <i class="bi bi-box-seam"></i> Nouveau produit
+            </button>
+
             <button type="button" class="mg-button mg-button-primary"
                     onclick="ouvrirMouvementMagasin('entree')">
                 <i class="bi bi-plus-lg"></i> Nouvelle entrée
@@ -759,9 +764,9 @@
                 <tbody id="magasin-produits">
                     @forelse($produits as $produit)
                         @php
-                            $quantite = $produit->magasinStock?->quantite ?? 0;
+                            $quantite = $produit->stock?->quantite ?? 0;
                             $enStock = (float) $quantite > 0;
-                            $recherche = mb_strtolower($produit->nom.' '.$produit->categorie->nom);
+                            $recherche = mb_strtolower($produit->nom);
                         @endphp
 
                         <tr data-recherche="{{ $recherche }}">
@@ -772,7 +777,7 @@
                                     </span>
                                     <div>
                                         <div class="mg-product">{{ $produit->nom }}</div>
-                                        <div class="mg-category">{{ $produit->categorie->nom }}</div>
+                                        <div class="mg-category">Produit magasin</div>
                                     </div>
                                 </div>
                             </td>
@@ -802,7 +807,7 @@
                             <td colspan="4" class="mg-empty">
                                 <i class="bi bi-inbox"></i>
                                 <strong>{{ $recherche ? 'Aucun résultat' : 'Aucun produit au catalogue' }}</strong>
-                                {{ $recherche ? 'Essayez un autre nom de produit ou de catégorie.' : 'Ajoutez des produits pour commencer le suivi du magasin.' }}
+                                {{ $recherche ? 'Essayez un autre nom de produit.' : 'Ajoutez des produits pour commencer le suivi du magasin.' }}
                             </td>
                         </tr>
                     @endforelse
@@ -904,7 +909,7 @@
 
                             <td>
                                 <div class="mg-product">{{ $mouvement->produit->nom }}</div>
-                                <div class="mg-category">{{ $mouvement->produit->categorie->nom }}</div>
+                                <div class="mg-category">Produit magasin</div>
                             </td>
 
                             <td>
@@ -944,6 +949,50 @@
             <div class="mg-pagination">{{ $mouvements->links() }}</div>
         @endif
     </section>
+</div>
+
+{{-- MODALE CREATION PRODUIT MAGASIN --}}
+<div class="modal fade mg-modal" id="produitMagasinModal"
+     tabindex="-1" aria-labelledby="produitMagasinTitre" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ route('magasin.produits.store') }}" class="modal-content">
+            @csrf
+
+            <div class="modal-header">
+                <span class="mg-modal-icon"><i class="bi bi-box-seam"></i></span>
+                <div>
+                    <div class="mg-modal-kicker">Catalogue indépendant</div>
+                    <h5 class="modal-title mb-0" id="produitMagasinTitre">Nouveau produit magasin</h5>
+                </div>
+                <button type="button" class="btn-close"
+                        data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+
+            <div class="modal-body">
+                <p class="text-muted small mb-3">
+                    Ce produit appartient uniquement au catalogue Stock magasin.
+                </p>
+
+                <div>
+                    <label for="magasin-nom">Nom du produit</label>
+                    <input class="form-control @error('nom') is-invalid @enderror"
+                           type="text" name="nom" id="magasin-nom" maxlength="150"
+                           value="{{ old('nom') }}" placeholder="Ex. Sac de riz" required>
+                    @error('nom')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="mg-button mg-button-secondary"
+                        data-bs-dismiss="modal">Annuler</button>
+                <button type="submit" class="mg-button mg-button-primary">
+                    <i class="bi bi-check2"></i> Créer le produit
+                </button>
+            </div>
+        </form>
+    </div>
 </div>
 
 {{-- MODALE MOUVEMENT --}}
@@ -1117,6 +1166,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     bootstrap.Modal.getOrCreateInstance(
         document.getElementById('mouvementMagasinModal')
+    ).show();
+});
+@endif
+
+@if($errors->has('nom'))
+document.addEventListener('DOMContentLoaded', () => {
+    bootstrap.Modal.getOrCreateInstance(
+        document.getElementById('produitMagasinModal')
     ).show();
 });
 @endif

@@ -20,7 +20,7 @@ class Produit extends Model {
     if ($this->photo && file_exists(public_path('produits/' . $this->photo))) {
         return asset('produits/' . $this->photo);
     }
-    return asset('images/default-product.svg');
+    return asset('images/default-product.jpg');
 }
 }
 

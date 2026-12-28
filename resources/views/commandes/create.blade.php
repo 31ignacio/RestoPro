@@ -253,8 +253,16 @@
         @php $accompagnementsChoix = \App\AccompagnementGrillade::produitsAccompagnement(); @endphp
         @if($accompagnementsChoix->isNotEmpty())
         <div id="accompagnement-picker" class="pairing-picker" hidden>
-            <div class="pairing-title"><i class="bi bi-check2-circle"></i><div><strong>Choisissez vos accompagnements ou garnitures</strong><small>Plusieurs choix possibles, inclus avec votre plat principal.</small></div></div>
-            <div class="pairing-options">
+            <div class="pairing-title">
+                <i class="bi bi-check2-circle"></i>
+                <div><strong id="pairing-prompt">Choisissez vos accompagnements ou garnitures</strong><small>Plusieurs choix possibles, inclus avec votre plat principal.</small></div>
+                <button type="button" id="pairing-toggle" class="pairing-toggle"
+                        aria-expanded="true" aria-controls="pairing-options"
+                        onclick="basculerAccompagnements()">
+                    <i class="bi bi-chevron-up"></i> Replier
+                </button>
+            </div>
+            <div class="pairing-options" id="pairing-options">
                 @foreach($accompagnementsChoix as $accompagnement)
                 <button type="button" class="pairing-option" data-pair-id="{{ $accompagnement->id }}" data-pair-kind="{{ \App\CategorieCommande::estGarniture($accompagnement->categorie?->nom) ? 'plat' : 'grillade' }}" onclick="toggleAccompagnement({{ $accompagnement->id }}, @js($accompagnement->nom), {{ \App\Montant::entierSuperieur($accompagnement->prix) }}, this)">
                     <span class="pairing-check"><i class="bi bi-plus"></i></span><span>{{ $accompagnement->nom }}</span><b>INCLUS</b>
@@ -465,6 +473,8 @@
 .pack-order-action{display:block;margin-top:8px;color:#198754;font-size:11px;font-weight:700}
 .pairing-picker{margin:16px 0;padding:16px;background:#fffaf0;border:1px solid #f1d99c;border-radius:16px;box-shadow:0 8px 22px rgba(117,82,18,.08)}
 .pairing-title{display:flex;align-items:center;gap:11px;margin-bottom:12px;color:#6b4e0a}.pairing-title>i{font-size:23px;color:#bd8a15}.pairing-title strong,.pairing-title small{display:block}.pairing-title small{font-size:12px;color:#7c6a3a;margin-top:2px}
+.pairing-toggle{margin-left:auto;white-space:nowrap;border:0;background:transparent;color:#7c6a3a;font-size:12px;font-weight:600;cursor:pointer}
+.pairing-options[hidden],.pairing-option[hidden]{display:none}
 .pairing-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}.pairing-option{display:flex;align-items:center;gap:8px;text-align:left;padding:10px;border:1px solid #eadfbf;background:#fff;border-radius:11px;color:#34312a;font-size:13px;cursor:pointer}.pairing-option b{margin-left:auto;color:#198754;font-size:10px}.pairing-check{display:grid;place-items:center;width:22px;height:22px;border:1px solid #d8cfb7;border-radius:7px;color:#fff}.pairing-option.selected{border-color:#c99c32;background:#fff8e5}.pairing-option.selected .pairing-check{background:#b58313;border-color:#b58313}.pairing-required{display:block;color:#a43b2b;margin-top:10px}
 
 /* ── ÉTAT VIDE générique ── */
@@ -690,6 +700,7 @@
 <script>
 // ── ÉTAT ─────────────────────────────────────────────
 let panier = {}; // { id: { id, nom, basePrix, prix, quantite, notes } }
+let accompagnementsOuverts = true;
 const GRILLADE_IDS = new Set([...document.querySelectorAll('.prod-item[data-grillade="1"]')].map(el => String(el.dataset.produitId)));
 const ACCOMP_IDS = new Set([...document.querySelectorAll('.prod-item[data-accompagnement="1"]')].map(el => String(el.dataset.produitId)));
 const MAIN_KIND_BY_ID = new Map([...document.querySelectorAll('.prod-item[data-main-kind]')].map(el => [String(el.dataset.produitId), el.dataset.mainKind]));
@@ -871,6 +882,13 @@ function synchroniserAccompagnements() {
     const picker = document.getElementById('accompagnement-picker');
     if (picker) {
         picker.hidden = !hasGrillade;
+        const options = document.getElementById('pairing-options');
+        const toggle = document.getElementById('pairing-toggle');
+        options.hidden = !accompagnementsOuverts;
+        toggle.setAttribute('aria-expanded', String(accompagnementsOuverts));
+        toggle.innerHTML = accompagnementsOuverts
+            ? '<i class="bi bi-chevron-up"></i> Replier'
+            : '<i class="bi bi-chevron-down"></i> Modifier';
         const kinds = new Set(ids.filter(id => GRILLADE_IDS.has(String(id)) && panier[id].quantite > 0).map(id => MAIN_KIND_BY_ID.get(String(id))));
         picker.querySelectorAll('[data-pair-id]').forEach(button => {
             button.hidden = !kinds.has(button.dataset.pairKind);
@@ -881,15 +899,25 @@ function synchroniserAccompagnements() {
     }
     const pairingNote = document.getElementById('pairing-required');
     if (pairingNote) pairingNote.hidden = accompagnementsComplets();
+    const pairingPrompt = document.getElementById('pairing-prompt');
+    if (pairingPrompt) pairingPrompt.hidden = ids.some(id => ACCOMP_IDS.has(String(id)) && panier[id].quantite > 0);
     const cartNote = document.getElementById('pairing-cart-note');
     if (cartNote) cartNote.hidden = !(hasGrillade && ids.some(id => ACCOMP_IDS.has(String(id))));
     showCat(document.getElementById('filter-categorie').value);
 }
 
+function basculerAccompagnements() {
+    accompagnementsOuverts = !accompagnementsOuverts;
+    synchroniserAccompagnements();
+}
+
 function toggleAccompagnement(id, nom, prix) {
     id = String(id);
     if (panier[id]) delete panier[id];
-    else panier[id] = {id, nom, basePrix: Number(prix), prix: 0, quantite: 1, notes: '', max: 999999};
+    else {
+        panier[id] = {id, nom, basePrix: Number(prix), prix: 0, quantite: 1, notes: '', max: 999999};
+        accompagnementsOuverts = false;
+    }
     synchroniserAccompagnements();
     renderPanier();
 }

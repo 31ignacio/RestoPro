@@ -3,10 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\BusinessDay;
-use App\Models\Categorie;
-use App\Models\MagasinStock;
-use App\Models\MouvementMagasin;
-use App\Models\Produit;
+use App\Models\MagasinProduit;
+use App\Models\MagasinProduitStock;
+use App\Models\MouvementMagasinProduit;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -26,7 +25,7 @@ class MagasinController extends Controller
             $produits->appends(['recherche' => $recherche]);
         }
         $produits->appends(['vue' => 'produits']);
-        $produitsListe = Produit::orderBy('nom')->get(['id', 'nom']);
+        $produitsListe = MagasinProduit::orderBy('nom')->get(['id', 'nom']);
         $mouvementsQuery = $this->mouvementsFiltres($filters);
         $entrees = (clone $mouvementsQuery)->where('type', 'entree')->sum('quantite');
         $sorties = (clone $mouvementsQuery)->where('type', 'sortie')->sum('quantite');
@@ -38,7 +37,7 @@ class MagasinController extends Controller
         return view('magasin.index', [
             'produits' => $produits,
             'produitsListe' => $produitsListe,
-            'produitsSuivis' => MagasinStock::count(),
+            'produitsSuivis' => MagasinProduit::count(),
             'recherche' => $recherche,
             'entrees' => $entrees,
             'sorties' => $sorties,
@@ -47,18 +46,30 @@ class MagasinController extends Controller
         ]);
     }
 
+    public function storeProduct(Request $request)
+    {
+        $data = $request->validate(['nom' => ['required', 'string', 'max:150']]);
+        MagasinProduit::create(['nom' => $data['nom']]);
+
+        return redirect()->route('magasin.index')->with(
+            'success',
+            'Produit créé dans le catalogue indépendant du magasin.'
+        );
+    }
+
     public function storeMovement(Request $request)
     {
         $data = $request->validate([
-            'produit_id' => ['required', 'integer', 'exists:produits,id'],
+            'produit_id' => ['required', 'integer', 'exists:magasin_produits,id'],
             'type' => ['required', Rule::in(['entree', 'sortie'])],
             'quantite' => ['required', 'numeric', 'gt:0', 'decimal:0,3', 'max:999999999.999'],
             'motif' => ['nullable', 'string', 'max:200'],
         ]);
 
         DB::transaction(function () use ($data) {
-            Produit::whereKey($data['produit_id'])->lockForUpdate()->firstOrFail();
-            $stock = MagasinStock::where('produit_id', $data['produit_id'])->lockForUpdate()->first();
+            MagasinProduit::whereKey($data['produit_id'])->lockForUpdate()->firstOrFail();
+            $stock = MagasinProduitStock::where('magasin_produit_id', $data['produit_id'])
+                ->lockForUpdate()->first();
             $quantite = (float) $data['quantite'];
 
             if ($data['type'] === 'sortie' && ! $stock) {
@@ -67,8 +78,8 @@ class MagasinController extends Controller
                 ]);
             }
 
-            $stock ??= MagasinStock::create([
-                'produit_id' => $data['produit_id'],
+            $stock ??= MagasinProduitStock::create([
+                'magasin_produit_id' => $data['produit_id'],
                 'quantite' => 0,
             ]);
 
@@ -87,8 +98,8 @@ class MagasinController extends Controller
             }
 
             $stock->update(['quantite' => $apres]);
-            MouvementMagasin::create([
-                'produit_id' => $data['produit_id'],
+            MouvementMagasinProduit::create([
+                'magasin_produit_id' => $data['produit_id'],
                 'user_id' => auth()->id(),
                 'type' => $data['type'],
                 'quantite' => $quantite,
@@ -108,7 +119,9 @@ class MagasinController extends Controller
     {
         $filters = $this->validatedFilters($request);
         $mouvements = $this->mouvementsFiltres($filters)->latest()->get();
-        $produitFiltre = isset($filters['produit_id']) ? Produit::find($filters['produit_id']) : null;
+        $produitFiltre = isset($filters['produit_id'])
+            ? MagasinProduit::find($filters['produit_id'])
+            : null;
 
         return Pdf::loadView('magasin.historique-pdf', compact('mouvements', 'filters', 'produitFiltre'))
             ->setPaper('a4', 'landscape')
@@ -120,12 +133,10 @@ class MagasinController extends Controller
         $recherche = $this->validatedProductSearch($request);
         $produits = $this->produitsFiltres($recherche)
             ->reorder()
-            ->orderBy(Categorie::select('ordre')->whereColumn('categories.id', 'produits.categorie_id'))
-            ->orderBy(Categorie::select('nom')->whereColumn('categories.id', 'produits.categorie_id'))
-            ->orderBy('produits.nom')
+            ->orderBy('nom')
             ->get();
         $produitsEnStock = $produits->filter(
-            fn (Produit $produit) => (float) ($produit->magasinStock?->quantite ?? 0) > 0
+            fn (MagasinProduit $produit) => (float) ($produit->stock?->quantite ?? 0) > 0
         )->count();
 
         return Pdf::loadView('magasin.etat-pdf', compact('produits', 'produitsEnStock', 'recherche'))
@@ -142,12 +153,11 @@ class MagasinController extends Controller
 
     private function produitsFiltres(?string $recherche): Builder
     {
-        $query = Produit::with(['categorie', 'magasinStock'])->orderBy('nom');
+        $query = MagasinProduit::with('stock')->orderBy('nom');
 
         if ($recherche !== null && $recherche !== '') {
             $query->where(function (Builder $query) use ($recherche) {
-                $query->where('nom', 'like', '%'.$recherche.'%')
-                    ->orWhereHas('categorie', fn (Builder $categorie) => $categorie->where('nom', 'like', '%'.$recherche.'%'));
+                $query->where('nom', 'like', '%'.$recherche.'%');
             });
         }
 
@@ -160,13 +170,13 @@ class MagasinController extends Controller
             'debut' => ['nullable', 'date_format:Y-m-d'],
             'fin' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:debut'],
             'type' => ['nullable', Rule::in(['entree', 'sortie'])],
-            'produit_id' => ['nullable', 'integer', 'exists:produits,id'],
+            'produit_id' => ['nullable', 'integer', 'exists:magasin_produits,id'],
         ]);
     }
 
     private function mouvementsFiltres(array $filters): Builder
     {
-        $query = MouvementMagasin::with(['produit.categorie', 'user']);
+        $query = MouvementMagasinProduit::with(['produit', 'user']);
 
         if (isset($filters['debut'])) {
             $query->where('created_at', '>=', BusinessDay::startAt($filters['debut']));
@@ -177,6 +187,6 @@ class MagasinController extends Controller
 
         return $query
             ->when($filters['type'] ?? null, fn (Builder $query, $type) => $query->where('type', $type))
-            ->when($filters['produit_id'] ?? null, fn (Builder $query, $produitId) => $query->where('produit_id', $produitId));
+            ->when($filters['produit_id'] ?? null, fn (Builder $query, $produitId) => $query->where('magasin_produit_id', $produitId));
     }
 }

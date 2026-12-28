@@ -46,18 +46,15 @@
             <tr><th>Produit</th><th class="number">Quantité magasin</th><th>État</th></tr>
         </thead>
         <tbody>
-        @forelse($produits->groupBy('categorie_id') as $produitsCategorie)
-            <tr class="category"><td colspan="3">{{ $produitsCategorie->first()->categorie->nom }}</td></tr>
-            @foreach($produitsCategorie as $produit)
-                @php $quantite = $produit->magasinStock?->quantite ?? 0; @endphp
-                <tr>
-                    <td>{{ $produit->nom }}</td>
-                    <td class="number">{{ $formatQuantite($quantite) }}</td>
-                    <td class="{{ (float) $quantite > 0 ? 'status' : 'empty' }}">
-                        {{ (float) $quantite > 0 ? 'En magasin' : 'Aucun stock' }}
-                    </td>
-                </tr>
-            @endforeach
+        @forelse($produits as $produit)
+            @php $quantite = $produit->stock?->quantite ?? 0; @endphp
+            <tr>
+                <td>{{ $produit->nom }}</td>
+                <td class="number">{{ $formatQuantite($quantite) }}</td>
+                <td class="{{ (float) $quantite > 0 ? 'status' : 'empty' }}">
+                    {{ (float) $quantite > 0 ? 'En magasin' : 'Aucun stock' }}
+                </td>
+            </tr>
         @empty
             <tr><td colspan="3">Aucun produit ne correspond à cette recherche.</td></tr>
         @endforelse

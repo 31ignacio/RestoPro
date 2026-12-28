@@ -308,7 +308,7 @@
                             <div class="photo-upload-zone" id="photo-zone"
                                 onclick="document.getElementById('prod_photo').click()">
                                 <img id="prod_photo_preview"
-                                    src="{{ asset('images/default-product.svg') }}"
+                                    src="{{ asset('images/default-product.jpg') }}"
                                     style="display:none;width:100%;height:100%;object-fit:cover;border-radius:12px">
                                 <div id="photo-placeholder">
                                     <i class="bi bi-camera d-block fs-2 mb-2 opacity-50"></i>
